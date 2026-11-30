@@ -77,6 +77,7 @@ function getInitialTimestampInSeconds() {
 
 /**
  * Encodes a day given as (year, month, day) to a 32-bit value
+ * @deprecated The node must now use its own class CompactDay
  */
 function encodeDay(year: number, month: number, day: number) {
     return year << 9 | month << 5 | day;
@@ -84,6 +85,7 @@ function encodeDay(year: number, month: number, day: number) {
 
 /**
  * Converts a 32-bit encoded day to [ year, month, day ]
+ * @deprecated The node must now use its own class CompactDay
  */
 function decodeDay(value: number) {
     const day = value & 0x1F;
@@ -95,6 +97,7 @@ function decodeDay(value: number) {
 
 /**
  * Encodes a day given as a Date to a 32-bit value
+ * @deprecated The node must now use its own class CompactDay, especially for this method that is not UTC-safe
  */
 function dateToDay(date: Date) {
     const day = date.getDate();
@@ -106,6 +109,7 @@ function dateToDay(date: Date) {
 
 /**
  * Converts a 32-bit encoded day to an UTC Date
+ * @deprecated The node must now use its own class CompactDay
  */
 function dayToDate(value: number) {
     const [year, month, day] = decodeDay(value);
