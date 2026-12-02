@@ -5,7 +5,7 @@ src/**/*.d.ts
 src/**/*.map
 vite.config*
 !vite.config.ts
-
+tests/unit/scaleway.spec.ts
 # Logs
 logs
 *.log

@@ -1,8 +1,9 @@
 import { SDJwtVcInstance } from '@sd-jwt/sd-jwt-vc';
 import { digest } from '@sd-jwt/crypto-browser';
-import { importJWK } from "jose";
+import { decodeProtectedHeader } from "jose";
 import { Base64 } from "../data/base64";
-const subtle = globalThis.crypto.subtle;
+import { JwkPublicSignatureKey } from "../crypto/signature/jwk/JwkPublicSignatureKey";
+import { JwkSignatureAlgorithmName, SignatureJwk } from "../crypto/signature/jwk/JwkSignatureAlgorithm";
 
 export class SdJwt {
     private jwt: string;
@@ -94,55 +95,72 @@ export class SdJwt {
         return jwk;
     }
 
-    async verify(issuer: string) {
-        const jwk = this.extractJwk(issuer);
-        const crv = jwk.crv;
-        const key = (await importJWK(jwk, crv, {
-            extractable: true,
-        })) as CryptoKey;
-
-        const sdjwtVerifier = new SDJwtVcInstance({
-            hasher: digest,
-            statusListFetcher: async (uri: string) => {
-                const response = await fetch(uri);
-                if (!response.ok) {
-                    throw new Error(`Failed to fetch statusList (${response.status}) from ${uri}`);
-                }
-                return response.text();
-            },
-            statusVerifier: async (data, signature) => {
-                const binData = (new TextEncoder()).encode(data);
-                const binSig = Base64.decodeBinary(signature, Base64.URL);
-                const verified = await subtle.verify(
-                    { name: crv },
-                    key,
-                    binSig,
-                    binData,
-                );
-                return verified;
-            },
-            verifier: async (data, signature) => {
-                const binData = (new TextEncoder()).encode(data);
-                const binSig = Base64.decodeBinary(signature, Base64.URL);
-                const verified = await subtle.verify(
-                    { name: crv },
-                    key,
-                    binSig,
-                    binData,
-                );
-                return verified;
-            }
-        });
-        let verified: boolean;
+    /**
+     * Verifies the SD-JWT signature against the key embedded in the issuer's `did:jwk`.
+     *
+     * Any key supported by {@link JwkPublicSignatureKey} is accepted (EC, OKP, RSA, AKP).
+     * The `alg` of the JWT header must match the algorithm of the issuer key, to prevent
+     * algorithm confusion. Never throws: any failure, including an unsupported or
+     * malformed key, makes the verification fail.
+     */
+    async verify(issuer: string): Promise<boolean> {
         try {
-            const result = await sdjwtVerifier.safeVerify(this.jwt)
-            verified = result.success;
+            const headerAlg = SdJwt.getHeaderAlgorithm(this.jwt);
+            const jwk: SignatureJwk = { ...this.extractJwk(issuer) };
+            // `alg` is optional in an RSA JWK, and RS256 is assumed when absent: take the one
+            // of the JWT header instead, so that a PS* signature is checked with the right padding.
+            if (jwk.kty === "RSA" && jwk.alg === undefined && headerAlg !== undefined) {
+                jwk.alg = headerAlg;
+            }
+            const key = await JwkPublicSignatureKey.fromJwk(jwk);
+            if (!SdJwt.isAlgorithmCompatible(headerAlg, key.getAlgorithm())) {
+                console.error(`verification failed: JWT 'alg' ${headerAlg} does not match the issuer key (${key.getAlgorithm()})`);
+                return false;
+            }
+
+            const verifySignature = async (data: string, signature: string) => key.verify(
+                new TextEncoder().encode(data),
+                Base64.decodeBinary(signature, Base64.URL),
+            );
+            const sdjwtVerifier = new SDJwtVcInstance({
+                hasher: digest,
+                statusListFetcher: async (uri: string) => {
+                    const response = await fetch(uri);
+                    if (!response.ok) {
+                        throw new Error(`Failed to fetch statusList (${response.status}) from ${uri}`);
+                    }
+                    return response.text();
+                },
+                statusVerifier: verifySignature,
+                verifier: verifySignature,
+            });
+            const result = await sdjwtVerifier.safeVerify(this.jwt);
+            return result.success;
         }
         catch (error) {
             console.error("verification failed", error);
-            verified = false;
+            return false;
         }
-        return verified;
+    }
+
+    /**
+     * Returns the `alg` of the protected header of the issuer-signed JWT, i.e. the part of
+     * the SD-JWT before the first `~`.
+     */
+    private static getHeaderAlgorithm(sdJwt: string): string | undefined {
+        const issuerJwt = sdJwt.split("~")[0];
+        return decodeProtectedHeader(issuerJwt).alg;
+    }
+
+    /**
+     * Tells whether the `alg` of a JWT header designates the algorithm of the key. A
+     * missing header `alg` is rejected. `EdDSA` (RFC 8037) is accepted for both Edwards
+     * curves, along with the fully-specified `Ed25519` and `Ed448` (RFC 9864).
+     */
+    private static isAlgorithmCompatible(headerAlg: string | undefined, keyAlg: JwkSignatureAlgorithmName): boolean {
+        if (headerAlg === undefined) return false;
+        if (headerAlg === keyAlg) return true;
+        return headerAlg === "EdDSA" && (keyAlg === "Ed25519" || keyAlg === "Ed448");
     }
 
     static timestampToDate(ts: number) {
