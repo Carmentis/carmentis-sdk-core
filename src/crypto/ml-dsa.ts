@@ -1,5 +1,5 @@
-import {ml_dsa65} from "@noble/post-quantum/ml-dsa";
-import {randomBytes} from "@noble/post-quantum/utils";
+import {ml_dsa65} from "@noble/post-quantum/ml-dsa.js";
+import {randomBytes} from "@noble/post-quantum/utils.js";
 
 export const MLDsa = {
   generateKeyPair,
@@ -18,9 +18,14 @@ function generateKeyPair(seed: any) {
 }
 
 function sign(privateKey: any, data: any) {
-  return ml_dsa65.sign(privateKey, data);
+  return ml_dsa65.sign(data, privateKey);
 }
 
 function verify(publicKey: any, data: any, signature: any) {
-  return ml_dsa65.verify(publicKey, data, signature);
+  try {
+    return ml_dsa65.verify(signature, data, publicKey);
+  } catch {
+    // noble rejects malformed signatures and keys by throwing; report them as invalid.
+    return false;
+  }
 }

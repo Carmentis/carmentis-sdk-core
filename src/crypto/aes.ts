@@ -1,4 +1,4 @@
-import {gcm} from "@noble/ciphers/aes";
+import {gcm} from "@noble/ciphers/aes.js";
 import {Logger} from "../utils/Logger";
 import {DecryptionError} from "../errors/carmentis-error";
 

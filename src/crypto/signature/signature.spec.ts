@@ -1,4 +1,4 @@
-import {toBytes} from "@noble/ciphers/utils";
+import {utf8ToBytes} from "@noble/hashes/utils.js";
 import {CryptoSchemeFactory} from "../CryptoSchemeFactory";
 import {MLDSA65PrivateSignatureKey} from "./ml-dsa-65";
 import {SignatureSchemeId} from "./SignatureSchemeId";
@@ -9,7 +9,7 @@ describe('ML DSA 65 Signature', () => {
     test("Signature verification", async () => {
         const privateKey = await MLDSA65PrivateSignatureKey.gen();
         const publicKey = await privateKey.getPublicKey();
-        const msg = toBytes("Hello world");
+        const msg = utf8ToBytes("Hello world");
         const signature = await privateKey.sign(msg);
         expect(await publicKey.verify(msg, signature)).toBe(true);
     })
@@ -22,7 +22,7 @@ describe('ML DSA 65 Signature', () => {
             await encoder.encodePublicKey(publicKey)
         );
 
-        const msg  = toBytes("Hello world");
+        const msg  = utf8ToBytes("Hello world");
         const signature = await privateKey.sign(msg);
         expect(await decodedPublicKey.verify(msg, signature)).toBe(true);
     })
@@ -33,7 +33,7 @@ describe('ML DSA 65 Signature', () => {
 
         const cryptoFactory = new CryptoSchemeFactory();
         const publicKey = await cryptoFactory.createPublicSignatureKey(SignatureSchemeId.ML_DSA_65, rawPublicKey);
-        const msg  = toBytes("Hello world");
+        const msg  = utf8ToBytes("Hello world");
         const signature = await privateKey.sign(msg);
         expect(await publicKey.verify(msg, signature)).toBe(true);
     })
@@ -52,7 +52,7 @@ describe('Secp256k1 Signature', () => {
         /*
         const privateKey = Secp256k1PrivateSignatureKey.gen();
         const publicKey = privateKey.getPublicKey();
-        const msg = toBytes("Hello world");
+        const msg = utf8ToBytes("Hello world");
         const signature = privateKey.sign(msg);
         expect(publicKey.verify(msg, signature)).toBe(true);
 

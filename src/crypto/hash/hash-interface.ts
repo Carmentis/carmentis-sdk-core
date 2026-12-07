@@ -1,6 +1,5 @@
-import {sha256, sha512} from "@noble/hashes/sha2";
-import {hashes} from "@noble/ed25519";
-hashes.sha512 = sha512;
+import "../noble-setup";
+import {sha256} from "@noble/hashes/sha2.js";
 
 export interface CryptographicHash {
     getHashSchemeId(): CryptographicHashSchemeId;

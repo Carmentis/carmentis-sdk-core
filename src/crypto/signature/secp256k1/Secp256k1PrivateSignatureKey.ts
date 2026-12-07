@@ -1,9 +1,10 @@
-import {etc, getPublicKey, PrivKey, sign as signSecp256k1, signAsync, utils} from "@noble/secp256k1";
+import "../../noble-setup";
+import {getPublicKey, signAsync, utils} from "@noble/secp256k1";
 import {BasePrivateSignatureKey} from "../BasePrivateSignatureKey";
 import {EncoderInterface} from "../../../utils/encoder";
 import {PublicSignatureKey} from "../PublicSignatureKey";
 import {Secp256k1PublicSignatureKey} from "./Secp256k1PublicSignatureKey";
-import {sha256} from "@noble/hashes/sha2";
+import {sha256} from "@noble/hashes/sha2.js";
 import {SignatureScheme} from "../SignatureScheme";
 import {Secp256k1SignatureScheme} from "./Secp256k1SignatureScheme";
 
@@ -17,7 +18,7 @@ import {Secp256k1SignatureScheme} from "./Secp256k1SignatureScheme";
  * and signing cryptographic hashes.
  */
 export class Secp256k1PrivateSignatureKey extends BasePrivateSignatureKey {
-    constructor(private privateKey: PrivKey) {
+    constructor(private privateKey: Uint8Array) {
         super()
     }
 
@@ -32,7 +33,7 @@ export class Secp256k1PrivateSignatureKey extends BasePrivateSignatureKey {
      * @return {Secp256k1PrivateSignatureKey} A new Secp256k1PrivateSignatureKey object.
      */
     static gen(): Secp256k1PrivateSignatureKey {
-        return new Secp256k1PrivateSignatureKey(utils.randomPrivateKey());
+        return new Secp256k1PrivateSignatureKey(utils.randomSecretKey());
     }
 
     /**
@@ -42,7 +43,9 @@ export class Secp256k1PrivateSignatureKey extends BasePrivateSignatureKey {
      * @return {Secp256k1PrivateSignatureKey} The generated Secp256k1 private signature key.
      */
     static genFromSeed(seed: Uint8Array) {
-        return new Secp256k1PrivateSignatureKey(etc.bytesToHex(seed))
+        // The seed is used as the private key as-is. It used to be stored hex-encoded,
+        // which noble accepted for signing; the bytes, and so the key, are the same.
+        return new Secp256k1PrivateSignatureKey(seed)
     }
 
     async getPublicKey(): Promise<PublicSignatureKey> {
@@ -57,7 +60,8 @@ export class Secp256k1PrivateSignatureKey extends BasePrivateSignatureKey {
 
     async sign(data: Uint8Array): Promise<Uint8Array> {
         const msgHash = sha256(data);
-        return (await signAsync(msgHash, this.privateKey)).toCompactRawBytes();
+        // The message is hashed here, so noble must not hash it a second time.
+        return signAsync(msgHash, this.privateKey, {prehash: false});
     }
 
     getScheme(): SignatureScheme {

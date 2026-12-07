@@ -1,5 +1,5 @@
 import {CryptoSchemeFactory} from "../crypto/CryptoSchemeFactory";
-import {randomBytes} from "@noble/post-quantum/utils";
+import {randomBytes} from "@noble/post-quantum/utils.js";
 import {AccountCrypto} from "./AccountCrypto";
 import {PublicKeyEncryptionSchemeId} from "../crypto/encryption/public-key-encryption/PublicKeyEncryptionSchemeId";
 import {BinaryToStringEncoderInterface} from "../utils/BinaryToStringEncoderInterface";

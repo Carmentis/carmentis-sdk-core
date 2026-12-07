@@ -17,7 +17,7 @@ import {encodeSignatureJwk} from "../../src/crypto/signature/jwk/JwkBinaryEncode
 import {getSubtle} from "../../src/crypto/signature/jwk/webcrypto";
 import {JwkFilter} from "../../src/crypto/signature/jwk/JwkFilter";
 import {PublicSignatureComparator} from "../../src/crypto/signature/PublicSignatureComparator";
-import {slh_dsa_sha2_128f, slh_dsa_shake_128f} from "@noble/post-quantum/slh-dsa";
+import {slh_dsa_sha2_128f, slh_dsa_shake_128f} from "@noble/post-quantum/slh-dsa.js";
 
 
 const MESSAGE = new TextEncoder().encode("The quick brown fox jumps over the lazy dog");
@@ -797,7 +797,7 @@ describe("JWK signature keys", () => {
             expect(privateKey.getRawPrivateKeyBytes()).toEqual(seed);
 
             const signature = await privateKey.sign(MESSAGE);
-            expect(slh_dsa_sha2_128f.verify(reference.publicKey, MESSAGE, signature)).toBe(true);
+            expect(slh_dsa_sha2_128f.verify(signature, MESSAGE, reference.publicKey)).toBe(true);
             await expect((await privateKey.getPublicKey()).verify(MESSAGE, signature)).resolves.toBe(true);
         }, SLH_DSA_TIMEOUT);
 
@@ -808,7 +808,7 @@ describe("JWK signature keys", () => {
                 alg: "SLH-DSA-SHAKE-128f",
                 pub: base64url.encode(reference.publicKey),
             });
-            await expect(publicKey.verify(MESSAGE, slh_dsa_shake_128f.sign(reference.secretKey, MESSAGE)))
+            await expect(publicKey.verify(MESSAGE, slh_dsa_shake_128f.sign(MESSAGE, reference.secretKey)))
                 .resolves.toBe(true);
         }, SLH_DSA_TIMEOUT);
 

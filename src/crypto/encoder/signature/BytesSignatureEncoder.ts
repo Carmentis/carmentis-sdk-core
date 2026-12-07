@@ -1,7 +1,7 @@
 import {SignatureEncoderInterface} from "./SignatureEncoderInterface";
 import {PublicSignatureKey} from "../../signature/PublicSignatureKey";
-import {utf8ToBytes} from "@noble/hashes/utils";
-import {bytesToHex, bytesToUtf8, hexToBytes} from "@noble/ciphers/utils";
+import {utf8ToBytes} from "@noble/hashes/utils.js";
+import {bytesToHex, bytesToUtf8, hexToBytes} from "@noble/ciphers/utils.js";
 import {CryptoSchemeFactory} from "../../CryptoSchemeFactory";
 import {PrivateSignatureKey} from "../../signature/PrivateSignatureKey";
 

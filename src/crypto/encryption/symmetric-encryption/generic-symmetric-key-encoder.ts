@@ -1,6 +1,6 @@
 import {CryptoSchemeFactory} from "../../CryptoSchemeFactory";
-import {bytesToHex, bytesToUtf8, hexToBytes} from "@noble/ciphers/utils";
-import {utf8ToBytes} from "@noble/hashes/utils";
+import {bytesToHex, bytesToUtf8, hexToBytes} from "@noble/ciphers/utils.js";
+import {utf8ToBytes} from "@noble/hashes/utils.js";
 import {SymmetricEncryptionKey} from "./encryption-interface";
 
 

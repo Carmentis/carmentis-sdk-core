@@ -1,21 +1,19 @@
+import "../../noble-setup";
 import {base64url} from "jose";
-import {sha256, sha512} from "@noble/hashes/sha2";
+import {sha256} from "@noble/hashes/sha2.js";
 import {
     getPublicKey as getEd25519PublicKey,
-    hashes as ed25519Hashes,
     sign as signEd25519,
     utils as ed25519Utils,
     verify as verifyEd25519,
 } from "@noble/ed25519";
 import {
-    etc as secp256k1Etc,
     getPublicKey as getSecp256k1PublicKey,
     sign as signSecp256k1,
     utils as secp256k1Utils,
     verify as verifySecp256k1,
 } from "@noble/secp256k1";
-import {hmac} from "@noble/hashes/hmac";
-import {ml_dsa44, ml_dsa65, ml_dsa87} from "@noble/post-quantum/ml-dsa";
+import {ml_dsa44, ml_dsa65, ml_dsa87} from "@noble/post-quantum/ml-dsa.js";
 import {
     slh_dsa_sha2_128f,
     slh_dsa_sha2_128s,
@@ -30,8 +28,8 @@ import {
     slh_dsa_shake_256f,
     slh_dsa_shake_256s,
     type SphincsSigner,
-} from "@noble/post-quantum/slh-dsa";
-import {randomBytes} from "@noble/post-quantum/utils";
+} from "@noble/post-quantum/slh-dsa.js";
+import {randomBytes} from "@noble/post-quantum/utils.js";
 import {
     JwkSignatureAlgorithm,
     JwkSignatureAlgorithmName,
@@ -42,11 +40,6 @@ import {
     SlhDsaAlgorithmName,
 } from "./JwkSignatureAlgorithm";
 import {getSubtle} from "./webcrypto";
-
-// The @noble packages ship without hash implementations and expect the host to provide them.
-ed25519Hashes.sha512 = sha512;
-secp256k1Etc.hmacSha256Sync = (key: Uint8Array, ...messages: Uint8Array[]): Uint8Array =>
-    hmac(sha256, key, secp256k1Etc.concatBytes(...messages));
 
 /** ML-DSA parameter sets, with the length of the expanded secret key they produce. */
 const ML_DSA: Record<string, { readonly module: typeof ml_dsa65; readonly secretKeySize: number }> = {
@@ -200,7 +193,7 @@ export async function generateSignatureJwk(
             };
         }
         case "secp256k1": {
-            const privateKey = secp256k1Utils.randomPrivateKey();
+            const privateKey = secp256k1Utils.randomSecretKey();
             // Uncompressed point: 0x04 || X || Y, from which the JWK coordinates are read.
             const publicKey = getSecp256k1PublicKey(privateKey, false);
             return {
@@ -222,8 +215,9 @@ export async function generateSignatureJwk(
             };
         }
         case "slh-dsa": {
-            const {module} = slhDsaParameterSet(algorithm);
-            const {publicKey, secretKey} = module.keygen(randomBytes(module.seedLen));
+            const {module, n} = slhDsaParameterSet(algorithm);
+            // FIPS 205 key generation takes a 3n-byte seed: SK.seed || SK.prf || PK.seed.
+            const {publicKey, secretKey} = module.keygen(randomBytes(3 * n));
             // The full secret key, as draft-ietf-cose-sphincs-plus stores it in `priv`.
             return {
                 kty: "AKP",
@@ -368,9 +362,10 @@ function createSecp256k1Signer(privateJwk: SignatureJwk): JwkSigner {
     const privateKeyBytes = base64url.decode(requireJwkMember(privateJwk, "d"));
     return {
         privateKeyBytes,
-        // ES256K signs SHA-256(message) and encodes the result as the raw R||S pair.
+        // ES256K signs SHA-256(message) and encodes the result as the raw R||S pair. The
+        // message is hashed here, so noble must not hash it a second time.
         sign: async (data: Uint8Array): Promise<Uint8Array> =>
-            signSecp256k1(sha256(data), privateKeyBytes).toCompactRawBytes(),
+            signSecp256k1(sha256(data), privateKeyBytes, {prehash: false}),
     };
 }
 
@@ -391,7 +386,7 @@ function createSecp256k1Verifier(publicJwk: SignatureJwk): JwkVerifier {
     return {
         publicKeyBytes,
         verify: async (data: Uint8Array, signature: Uint8Array): Promise<boolean> =>
-            verifySecp256k1(signature, sha256(data), publicKeyBytes),
+            verifySecp256k1(signature, sha256(data), publicKeyBytes, {prehash: false}),
     };
 }
 
@@ -421,7 +416,7 @@ function createMlDsaSigner(algorithm: JwkSignatureAlgorithm, privateJwk: Signatu
 
     return {
         privateKeyBytes,
-        sign: async (data: Uint8Array): Promise<Uint8Array> => module.sign(secretKey, data),
+        sign: async (data: Uint8Array): Promise<Uint8Array> => module.sign(data, secretKey),
     };
 }
 
@@ -439,7 +434,7 @@ function createMlDsaVerifier(algorithm: JwkSignatureAlgorithm, publicJwk: Signat
     return {
         publicKeyBytes,
         verify: async (data: Uint8Array, signature: Uint8Array): Promise<boolean> =>
-            module.verify(publicKeyBytes, data, signature),
+            module.verify(signature, data, publicKeyBytes),
     };
 }
 
@@ -481,7 +476,7 @@ function createSlhDsaSigner(algorithm: JwkSignatureAlgorithm, privateJwk: Signat
 
     return {
         privateKeyBytes,
-        sign: async (data: Uint8Array): Promise<Uint8Array> => module.sign(secretKey, data),
+        sign: async (data: Uint8Array): Promise<Uint8Array> => module.sign(data, secretKey),
     };
 }
 
@@ -505,7 +500,7 @@ function createSlhDsaVerifier(algorithm: JwkSignatureAlgorithm, publicJwk: Signa
     return {
         publicKeyBytes,
         verify: async (data: Uint8Array, signature: Uint8Array): Promise<boolean> =>
-            module.verify(publicKeyBytes, data, signature),
+            module.verify(signature, data, publicKeyBytes),
     };
 }
 

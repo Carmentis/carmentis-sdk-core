@@ -1,6 +1,6 @@
 import {Utils} from "../utils/utils";
 import {sha256 as H256} from "@noble/hashes/sha2.js";
-import {sha512 as H512} from "@noble/hashes/sha512";
+import {sha512 as H512} from "@noble/hashes/sha2.js";
 import {InternalError} from "../errors/carmentis-error";
 import {Logger} from "../utils/Logger";
 

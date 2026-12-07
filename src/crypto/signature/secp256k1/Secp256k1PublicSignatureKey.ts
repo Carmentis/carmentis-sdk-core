@@ -1,5 +1,6 @@
+import "../../noble-setup";
 import {BasePublicSignatureKey} from "../BasePublicSignatureKey";
-import {sha256} from "@noble/hashes/sha2";
+import {sha256} from "@noble/hashes/sha2.js";
 import {SignatureScheme} from "../SignatureScheme";
 import {Secp256k1SignatureScheme} from "./Secp256k1SignatureScheme";
 import {verify as verifySecp256k1} from "@noble/secp256k1";
@@ -23,7 +24,13 @@ export class Secp256k1PublicSignatureKey extends BasePublicSignatureKey {
 
     async verify(data: Uint8Array, signature: Uint8Array): Promise<boolean> {
         const msgHash = sha256(data);
-        return verifySecp256k1(signature, msgHash, this.publicKey);
+        try {
+            // The message is hashed here, so noble must not hash it a second time.
+            return verifySecp256k1(signature, msgHash, this.publicKey, {prehash: false});
+        } catch {
+            // noble rejects malformed signatures and keys by throwing; report them as invalid.
+            return false;
+        }
     }
 
     getScheme(): SignatureScheme {

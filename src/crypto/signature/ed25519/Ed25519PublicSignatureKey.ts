@@ -1,5 +1,6 @@
+import "../../noble-setup";
 import {BasePublicSignatureKey} from "../BasePublicSignatureKey";
-import {sha256} from "@noble/hashes/sha2";
+import {sha256} from "@noble/hashes/sha2.js";
 import {SignatureScheme} from "../SignatureScheme";
 import {Ed25519SignatureScheme} from "./Ed25519SignatureScheme";
 import {verify as verifyEd25519} from "@noble/ed25519";

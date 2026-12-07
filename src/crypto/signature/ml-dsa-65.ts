@@ -1,5 +1,5 @@
-import {ml_dsa65} from "@noble/post-quantum/ml-dsa";
-import {randomBytes} from "@noble/post-quantum/utils";
+import {ml_dsa65} from "@noble/post-quantum/ml-dsa.js";
+import {randomBytes} from "@noble/post-quantum/utils.js";
 import {EncoderFactory, EncoderInterface} from "../../utils/encoder";
 import {SignatureScheme} from "./SignatureScheme";
 import {BasePrivateSignatureKey} from "./BasePrivateSignatureKey";
@@ -56,11 +56,12 @@ export class MLDSA65PublicSignatureKey extends BasePublicSignatureKey {
      * @return {boolean} Returns true if the verification is successful, otherwise false.
      */
     async verify(data: Uint8Array, signature: Uint8Array): Promise<boolean> {
-        return ml_dsa65.verify(
-            this.publicKey,
-            data,
-            signature
-        );
+        try {
+            return ml_dsa65.verify(signature, data, this.publicKey);
+        } catch {
+            // noble rejects malformed signatures and keys by throwing; report them as invalid.
+            return false;
+        }
     }
 
     /**
@@ -134,10 +135,7 @@ export class MLDSA65PrivateSignatureKey extends BasePrivateSignatureKey {
      * @return {Promise<Uint8Array>} The generated signature for the provided data.
      */
     async sign(data: Uint8Array): Promise<Uint8Array> {
-        return ml_dsa65.sign(
-            this.signatureKey,
-            data
-        );
+        return ml_dsa65.sign(data, this.signatureKey);
     }
 
     getScheme(): SignatureScheme {

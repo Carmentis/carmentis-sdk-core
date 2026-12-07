@@ -1,8 +1,6 @@
-import {sha256} from "@noble/hashes/sha256";
-import {hmac} from "@noble/hashes/hmac";
-import {etc, getPublicKey, sign as sigsign, verify as sigver} from "@noble/secp256k1";
-
-etc.hmacSha256Sync = (k, ...m) => hmac(sha256, k, etc.concatBytes(...m));
+import "./noble-setup";
+import {sha256} from "@noble/hashes/sha2.js";
+import {getPublicKey, sign as sigsign, verify as sigver} from "@noble/secp256k1";
 
 export const Secp256k1 = {
   publicKeyFromPrivateKey,
@@ -14,15 +12,16 @@ function publicKeyFromPrivateKey(privateKey: any) {
   return getPublicKey(privateKey);
 }
 
+// The message is hashed here, so noble must not hash it a second time.
 function sign(privateKey: any, data: any) {
-  let hash = sha256(data),
-      signature = sigsign(hash, privateKey);
-
-  return signature.toCompactRawBytes();
+  return sigsign(sha256(data), privateKey, {prehash: false});
 }
 
 function verify(publicKey: any, data: any, signature: any) {
-  let hash = sha256(data);
-
-  return sigver(signature, hash, publicKey);
+  try {
+    return sigver(signature, sha256(data), publicKey, {prehash: false});
+  } catch {
+    // noble rejects malformed signatures and keys by throwing; report them as invalid.
+    return false;
+  }
 }

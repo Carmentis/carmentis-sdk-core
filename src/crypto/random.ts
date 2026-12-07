@@ -1,5 +1,5 @@
 import {Utils} from "../utils/utils";
-import {randomBytes} from "@noble/hashes/utils";
+import {randomBytes} from "@noble/hashes/utils.js";
 
 export const Random = {
   getBytes,

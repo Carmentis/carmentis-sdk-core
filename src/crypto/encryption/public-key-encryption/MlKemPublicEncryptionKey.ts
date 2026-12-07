@@ -1,6 +1,6 @@
 import {AbstractPublicEncryptionKey, AbstractPublicKeyEncryptionScheme} from "./PublicKeyEncryptionSchemeInterface";
 import {EncoderFactory} from "../../../utils/encoder";
-import {ml_kem768} from "@noble/post-quantum/ml-kem";
+import {ml_kem768} from "@noble/post-quantum/ml-kem.js";
 import {AES256GCMSymmetricEncryptionKey} from "../symmetric-encryption/encryption-interface";
 
 import {MlKemPublicKeyEncryptionScheme} from "./MlKemPublicKeyEncryptionScheme";

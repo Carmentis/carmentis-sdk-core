@@ -1,4 +1,4 @@
-import {bytesToHex, hexToBytes} from "@noble/ciphers/utils";
+import {bytesToHex, hexToBytes} from "@noble/ciphers/utils.js";
 import {Base64} from "../data/base64";
 
 
