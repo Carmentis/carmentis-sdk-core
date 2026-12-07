@@ -16,6 +16,21 @@ import {
 } from "@noble/secp256k1";
 import {hmac} from "@noble/hashes/hmac";
 import {ml_dsa44, ml_dsa65, ml_dsa87} from "@noble/post-quantum/ml-dsa";
+import {
+    slh_dsa_sha2_128f,
+    slh_dsa_sha2_128s,
+    slh_dsa_sha2_192f,
+    slh_dsa_sha2_192s,
+    slh_dsa_sha2_256f,
+    slh_dsa_sha2_256s,
+    slh_dsa_shake_128f,
+    slh_dsa_shake_128s,
+    slh_dsa_shake_192f,
+    slh_dsa_shake_192s,
+    slh_dsa_shake_256f,
+    slh_dsa_shake_256s,
+    type SphincsSigner,
+} from "@noble/post-quantum/slh-dsa";
 import {randomBytes} from "@noble/post-quantum/utils";
 import {
     JwkSignatureAlgorithm,
@@ -23,6 +38,8 @@ import {
     requireJwkMember,
     resolveJwkSignatureAlgorithmByName,
     SignatureJwk,
+    SLH_DSA_PARAMETERS,
+    SlhDsaAlgorithmName,
 } from "./JwkSignatureAlgorithm";
 import {getSubtle} from "./webcrypto";
 
@@ -36,6 +53,22 @@ const ML_DSA: Record<string, { readonly module: typeof ml_dsa65; readonly secret
     "ML-DSA-44": {module: ml_dsa44, secretKeySize: 2560},
     "ML-DSA-65": {module: ml_dsa65, secretKeySize: 4032},
     "ML-DSA-87": {module: ml_dsa87, secretKeySize: 4896},
+};
+
+/** @noble/post-quantum implementations of the SLH-DSA parameter sets. */
+const SLH_DSA: Record<SlhDsaAlgorithmName, SphincsSigner> = {
+    "SLH-DSA-SHA2-128s": slh_dsa_sha2_128s,
+    "SLH-DSA-SHA2-128f": slh_dsa_sha2_128f,
+    "SLH-DSA-SHA2-192s": slh_dsa_sha2_192s,
+    "SLH-DSA-SHA2-192f": slh_dsa_sha2_192f,
+    "SLH-DSA-SHA2-256s": slh_dsa_sha2_256s,
+    "SLH-DSA-SHA2-256f": slh_dsa_sha2_256f,
+    "SLH-DSA-SHAKE-128s": slh_dsa_shake_128s,
+    "SLH-DSA-SHAKE-128f": slh_dsa_shake_128f,
+    "SLH-DSA-SHAKE-192s": slh_dsa_shake_192s,
+    "SLH-DSA-SHAKE-192f": slh_dsa_shake_192f,
+    "SLH-DSA-SHAKE-256s": slh_dsa_shake_256s,
+    "SLH-DSA-SHAKE-256f": slh_dsa_shake_256f,
 };
 
 /** Default RSA modulus size used when generating a key, in bits. */
@@ -96,6 +129,8 @@ export async function createJwkSigner(
             return createSecp256k1Signer(privateJwk);
         case "ml-dsa":
             return createMlDsaSigner(algorithm, privateJwk);
+        case "slh-dsa":
+            return createSlhDsaSigner(algorithm, privateJwk);
         default:
             throw new Error(`Unsupported signature backend '${algorithm.backend}'`);
     }
@@ -121,6 +156,8 @@ export async function createJwkVerifier(
             return createSecp256k1Verifier(publicJwk);
         case "ml-dsa":
             return createMlDsaVerifier(algorithm, publicJwk);
+        case "slh-dsa":
+            return createSlhDsaVerifier(algorithm, publicJwk);
         default:
             throw new Error(`Unsupported signature backend '${algorithm.backend}'`);
     }
@@ -182,6 +219,17 @@ export async function generateSignatureJwk(
                 alg: algorithm.alg,
                 pub: base64url.encode(mlDsaParameterSet(algorithm).module.keygen(seed).publicKey),
                 priv: base64url.encode(seed),
+            };
+        }
+        case "slh-dsa": {
+            const {module} = slhDsaParameterSet(algorithm);
+            const {publicKey, secretKey} = module.keygen(randomBytes(module.seedLen));
+            // The full secret key, as draft-ietf-cose-sphincs-plus stores it in `priv`.
+            return {
+                kty: "AKP",
+                alg: algorithm.alg,
+                pub: base64url.encode(publicKey),
+                priv: base64url.encode(secretKey),
             };
         }
         default:
@@ -405,4 +453,70 @@ function mlDsaParameterSet(algorithm: JwkSignatureAlgorithm): { module: typeof m
     const parameterSet = ML_DSA[algorithm.alg];
     if (!parameterSet) throw new Error(`Unsupported ML-DSA parameter set '${algorithm.alg}'`);
     return parameterSet;
+}
+
+/**
+ * Builds an SLH-DSA signer (FIPS 205, draft-ietf-cose-sphincs-plus), backed by @noble/post-quantum.
+ *
+ * @param {JwkSignatureAlgorithm} algorithm - The resolved algorithm.
+ * @param {SignatureJwk} privateJwk - The sanitised private JWK.
+ * @return {JwkSigner} The signer.
+ */
+function createSlhDsaSigner(algorithm: JwkSignatureAlgorithm, privateJwk: SignatureJwk): JwkSigner {
+    const {module, n} = slhDsaParameterSet(algorithm);
+    const privateKeyBytes = base64url.decode(requireJwkMember(privateJwk, "priv"));
+
+    // `priv` holds the 4n-byte secret key; the 3n-byte key generation seed is accepted as well.
+    let secretKey: Uint8Array;
+    if (privateKeyBytes.length === 3 * n) {
+        secretKey = module.keygen(privateKeyBytes).secretKey;
+    } else if (privateKeyBytes.length === 4 * n) {
+        secretKey = privateKeyBytes;
+    } else {
+        throw new Error(
+            `Cannot import AKP JWK: 'priv' is ${privateKeyBytes.length} bytes, ` +
+            `expected a ${3 * n}-byte seed or a ${4 * n}-byte ${algorithm.alg} secret key`,
+        );
+    }
+
+    return {
+        privateKeyBytes,
+        sign: async (data: Uint8Array): Promise<Uint8Array> => module.sign(secretKey, data),
+    };
+}
+
+/**
+ * Builds an SLH-DSA verifier (FIPS 205, draft-ietf-cose-sphincs-plus), backed by @noble/post-quantum.
+ *
+ * @param {JwkSignatureAlgorithm} algorithm - The resolved algorithm.
+ * @param {SignatureJwk} publicJwk - The sanitised public JWK.
+ * @return {JwkVerifier} The verifier.
+ */
+function createSlhDsaVerifier(algorithm: JwkSignatureAlgorithm, publicJwk: SignatureJwk): JwkVerifier {
+    const {module, n} = slhDsaParameterSet(algorithm);
+    const publicKeyBytes = base64url.decode(requireJwkMember(publicJwk, "pub"));
+    if (publicKeyBytes.length !== 2 * n) {
+        throw new Error(
+            `Cannot import AKP JWK: 'pub' is ${publicKeyBytes.length} bytes, ` +
+            `expected a ${2 * n}-byte ${algorithm.alg} public key`,
+        );
+    }
+
+    return {
+        publicKeyBytes,
+        verify: async (data: Uint8Array, signature: Uint8Array): Promise<boolean> =>
+            module.verify(publicKeyBytes, data, signature),
+    };
+}
+
+/**
+ * Returns the SLH-DSA parameter set denoted by an algorithm.
+ *
+ * @param {JwkSignatureAlgorithm} algorithm - An SLH-DSA algorithm.
+ * @return {object} The @noble module and security parameter `n` of that parameter set.
+ */
+function slhDsaParameterSet(algorithm: JwkSignatureAlgorithm): { module: SphincsSigner; n: number } {
+    const alg = algorithm.alg as SlhDsaAlgorithmName;
+    if (!Object.hasOwn(SLH_DSA, alg)) throw new Error(`Unsupported SLH-DSA parameter set '${algorithm.alg}'`);
+    return {module: SLH_DSA[alg], n: SLH_DSA_PARAMETERS[alg].n};
 }

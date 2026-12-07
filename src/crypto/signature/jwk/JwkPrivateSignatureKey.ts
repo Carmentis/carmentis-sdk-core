@@ -18,13 +18,14 @@ import {decodeSignatureJwk, encodeSignatureJwk} from "./JwkBinaryEncoder";
  *
  * The key type and, where needed, the `alg` and `crv` members determine the primitive:
  * EC (ES256/ES384/ES512/ES256K), OKP (Ed25519/Ed448), RSA (RS256/RS384/RS512,
- * PS256/PS384/PS512) and AKP (ML-DSA-44/65/87) are all supported. Signing follows JOSE
+ * PS256/PS384/PS512) and AKP (ML-DSA-44/65/87, every SLH-DSA parameter set) are all
+ * supported. Signing follows JOSE
  * semantics: the message is signed as-is, without the SHA-256 pre-hash the native
  * Carmentis signature keys apply, so the signatures interoperate with any JOSE library.
  *
  * The class behaves identically in Node.js and in browsers. It uses the Web Crypto API
  * for the algorithms both platforms implement natively, and the `@noble/*` packages for
- * the ones they do not (secp256k1, Ed25519, ML-DSA).
+ * the ones they do not (secp256k1, Ed25519, ML-DSA, SLH-DSA).
  */
 export class JwkPrivateSignatureKey extends BasePrivateSignatureKey {
     protected constructor(

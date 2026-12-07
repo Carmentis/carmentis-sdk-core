@@ -3,7 +3,7 @@
  *
  * A JWK does not carry an explicit description of the primitive to use: it has to be
  * derived from the `kty` member, completed by `crv` for elliptic-curve families and by
- * `alg` for RSA and ML-DSA. This module centralises that derivation so that
+ * `alg` for RSA, ML-DSA and SLH-DSA. This module centralises that derivation so that
  * {@link JwkPrivateSignatureKey} and {@link JwkPublicSignatureKey} agree on it.
  *
  * A JWK is trusted as the caller provides it: members beyond the key material are
@@ -17,7 +17,8 @@
  * - `EC`  : elliptic curve, RFC 7518 (ES256/ES384/ES512) and RFC 8812 (ES256K).
  * - `OKP` : octet key pair, RFC 8037 (Ed25519, Ed448).
  * - `RSA` : RFC 7518 (RS256/RS384/RS512, PS256/PS384/PS512).
- * - `AKP` : algorithm key pair, RFC 9836 (ML-DSA-44/65/87).
+ * - `AKP` : algorithm key pair, RFC 9836 (ML-DSA-44/65/87) and draft-ietf-cose-sphincs-plus
+ *           (SLH-DSA, every FIPS 205 parameter set).
  */
 export type JwkSignatureKeyType = "EC" | "OKP" | "RSA" | "AKP";
 
@@ -27,7 +28,17 @@ export type JwkSignatureAlgorithmName =
     | "Ed25519" | "Ed448"
     | "RS256" | "RS384" | "RS512"
     | "PS256" | "PS384" | "PS512"
-    | "ML-DSA-44" | "ML-DSA-65" | "ML-DSA-87";
+    | "ML-DSA-44" | "ML-DSA-65" | "ML-DSA-87"
+    | SlhDsaAlgorithmName;
+
+/** JOSE `alg` identifiers of the SLH-DSA parameter sets (FIPS 205). */
+export type SlhDsaAlgorithmName =
+    | "SLH-DSA-SHA2-128s" | "SLH-DSA-SHA2-128f"
+    | "SLH-DSA-SHA2-192s" | "SLH-DSA-SHA2-192f"
+    | "SLH-DSA-SHA2-256s" | "SLH-DSA-SHA2-256f"
+    | "SLH-DSA-SHAKE-128s" | "SLH-DSA-SHAKE-128f"
+    | "SLH-DSA-SHAKE-192s" | "SLH-DSA-SHAKE-192f"
+    | "SLH-DSA-SHAKE-256s" | "SLH-DSA-SHAKE-256f";
 
 /**
  * Implementation actually performing sign/verify for a given algorithm.
@@ -35,9 +46,9 @@ export type JwkSignatureAlgorithmName =
  * `webcrypto` is used for everything every browser and every supported Node.js version
  * implements natively. The remaining algorithms are delegated to the `@noble/*` packages
  * already bundled with the SDK, because their Web Crypto counterparts are either absent
- * (secp256k1) or still experimental and unavailable in browsers (ML-DSA).
+ * (secp256k1, SLH-DSA) or still experimental and unavailable in browsers (ML-DSA).
  */
-export type JwkSignatureBackend = "webcrypto" | "ed25519" | "secp256k1" | "ml-dsa";
+export type JwkSignatureBackend = "webcrypto" | "ed25519" | "secp256k1" | "ml-dsa" | "slh-dsa";
 
 /**
  * A JWK that may hold signature key material.
@@ -116,6 +127,26 @@ const ML_DSA_SIGNATURE_SIZES: Record<string, number> = {
     "ML-DSA-44": 2420,
     "ML-DSA-65": 3309,
     "ML-DSA-87": 4627,
+};
+
+/**
+ * SLH-DSA parameter sets (FIPS 205), with their security parameter `n` and signature size,
+ * both in bytes. A public key is `2n` bytes, a key generation seed `3n` bytes and a secret
+ * key `4n` bytes.
+ */
+export const SLH_DSA_PARAMETERS: Record<SlhDsaAlgorithmName, { readonly n: number; readonly signatureSize: number }> = {
+    "SLH-DSA-SHA2-128s": {n: 16, signatureSize: 7856},
+    "SLH-DSA-SHA2-128f": {n: 16, signatureSize: 17088},
+    "SLH-DSA-SHA2-192s": {n: 24, signatureSize: 16224},
+    "SLH-DSA-SHA2-192f": {n: 24, signatureSize: 35664},
+    "SLH-DSA-SHA2-256s": {n: 32, signatureSize: 29792},
+    "SLH-DSA-SHA2-256f": {n: 32, signatureSize: 49856},
+    "SLH-DSA-SHAKE-128s": {n: 16, signatureSize: 7856},
+    "SLH-DSA-SHAKE-128f": {n: 16, signatureSize: 17088},
+    "SLH-DSA-SHAKE-192s": {n: 24, signatureSize: 16224},
+    "SLH-DSA-SHAKE-192f": {n: 24, signatureSize: 35664},
+    "SLH-DSA-SHAKE-256s": {n: 32, signatureSize: 29792},
+    "SLH-DSA-SHAKE-256f": {n: 32, signatureSize: 49856},
 };
 
 /**
@@ -272,28 +303,44 @@ function resolveRsaAlgorithm(jwk: SignatureJwk): JwkSignatureAlgorithm {
 }
 
 /**
- * Resolves an `AKP` JWK (RFC 9836 ML-DSA-44/65/87).
+ * Resolves an `AKP` JWK: ML-DSA-44/65/87 (RFC 9836) or any SLH-DSA parameter set
+ * (FIPS 205, draft-ietf-cose-sphincs-plus).
  *
  * @param {SignatureJwk} jwk - The algorithm key pair JWK.
  * @return {JwkSignatureAlgorithm} The resolved algorithm description.
  */
 function resolveAkpAlgorithm(jwk: SignatureJwk): JwkSignatureAlgorithm {
     if (!jwk.alg) throw new Error("Cannot import AKP JWK: missing 'alg' member");
-    const signatureSize = ML_DSA_SIGNATURE_SIZES[jwk.alg];
-    if (signatureSize === undefined) {
-        throw new Error(
-            `Cannot import AKP JWK: unsupported algorithm '${jwk.alg}', ` +
-            `expected one of ${Object.keys(ML_DSA_SIGNATURE_SIZES).join(", ")}`,
-        );
+
+    const mlDsaSignatureSize = Object.hasOwn(ML_DSA_SIGNATURE_SIZES, jwk.alg)
+        ? ML_DSA_SIGNATURE_SIZES[jwk.alg]
+        : undefined;
+    if (mlDsaSignatureSize !== undefined) {
+        return {
+            alg: jwk.alg as JwkSignatureAlgorithmName,
+            kty: "AKP",
+            backend: "ml-dsa",
+            seedSize: 32,
+            signatureSize: mlDsaSignatureSize,
+        };
     }
 
-    return {
-        alg: jwk.alg as JwkSignatureAlgorithmName,
-        kty: "AKP",
-        backend: "ml-dsa",
-        seedSize: 32,
-        signatureSize,
-    };
+    if (Object.hasOwn(SLH_DSA_PARAMETERS, jwk.alg)) {
+        const {n, signatureSize} = SLH_DSA_PARAMETERS[jwk.alg as SlhDsaAlgorithmName];
+        return {
+            alg: jwk.alg as JwkSignatureAlgorithmName,
+            kty: "AKP",
+            backend: "slh-dsa",
+            // FIPS 205 key generation takes SK.seed || SK.prf || PK.seed.
+            seedSize: 3 * n,
+            signatureSize,
+        };
+    }
+
+    throw new Error(
+        `Cannot import AKP JWK: unsupported algorithm '${jwk.alg}', expected one of ` +
+        [...Object.keys(ML_DSA_SIGNATURE_SIZES), ...Object.keys(SLH_DSA_PARAMETERS)].join(", "),
+    );
 }
 
 /** Minimal JWKs identifying each supported algorithm, used to resolve one by name. */
@@ -313,6 +360,18 @@ const ALGORITHM_TEMPLATES: Record<JwkSignatureAlgorithmName, SignatureJwk> = {
     "ML-DSA-44": {kty: "AKP", alg: "ML-DSA-44"},
     "ML-DSA-65": {kty: "AKP", alg: "ML-DSA-65"},
     "ML-DSA-87": {kty: "AKP", alg: "ML-DSA-87"},
+    "SLH-DSA-SHA2-128s": {kty: "AKP", alg: "SLH-DSA-SHA2-128s"},
+    "SLH-DSA-SHA2-128f": {kty: "AKP", alg: "SLH-DSA-SHA2-128f"},
+    "SLH-DSA-SHA2-192s": {kty: "AKP", alg: "SLH-DSA-SHA2-192s"},
+    "SLH-DSA-SHA2-192f": {kty: "AKP", alg: "SLH-DSA-SHA2-192f"},
+    "SLH-DSA-SHA2-256s": {kty: "AKP", alg: "SLH-DSA-SHA2-256s"},
+    "SLH-DSA-SHA2-256f": {kty: "AKP", alg: "SLH-DSA-SHA2-256f"},
+    "SLH-DSA-SHAKE-128s": {kty: "AKP", alg: "SLH-DSA-SHAKE-128s"},
+    "SLH-DSA-SHAKE-128f": {kty: "AKP", alg: "SLH-DSA-SHAKE-128f"},
+    "SLH-DSA-SHAKE-192s": {kty: "AKP", alg: "SLH-DSA-SHAKE-192s"},
+    "SLH-DSA-SHAKE-192f": {kty: "AKP", alg: "SLH-DSA-SHAKE-192f"},
+    "SLH-DSA-SHAKE-256s": {kty: "AKP", alg: "SLH-DSA-SHAKE-256s"},
+    "SLH-DSA-SHAKE-256f": {kty: "AKP", alg: "SLH-DSA-SHAKE-256f"},
 };
 
 /**

@@ -17,6 +17,7 @@ import {encodeSignatureJwk} from "../../src/crypto/signature/jwk/JwkBinaryEncode
 import {getSubtle} from "../../src/crypto/signature/jwk/webcrypto";
 import {JwkFilter} from "../../src/crypto/signature/jwk/JwkFilter";
 import {PublicSignatureComparator} from "../../src/crypto/signature/PublicSignatureComparator";
+import {slh_dsa_sha2_128f, slh_dsa_shake_128f} from "@noble/post-quantum/slh-dsa";
 
 
 const MESSAGE = new TextEncoder().encode("The quick brown fox jumps over the lazy dog");
@@ -73,7 +74,30 @@ const ALGORITHMS: Array<{
     {alg: "ML-DSA-87", signatureSize: 4627, publicKeySize: 2592},
 ];
 
-const exampleEncodedPrivateJwk = "sig:jwk:sk:aa63616c6765525332353661647901564e47664838576762626f4f5f467364582d47554d466345617868675a483758414a74377a4b384649734458734138734b6c4f4c426b75706a5155567259716733796f47697967694d384d385946745361766b44614478484e4249426365413754524b78775331524b5350317a7132724664716636384e2d6468634a7951786e4e59566d66736e65564650564730545f624761376e4f4f5a6f445f4b4c64396c693548334d4e326a416676335935726632304d51784a76585777705466364a484478464d3867524936776d51776b4c6f4144447367595073772d347031535f76517574447a424658767a456b554b77567a395438516655596977755a434c39786137704d747566335f534b39323969774c696f426b6b414d4e5830317169367952754b534d627a52612d32715039365953796473707970726c666c754c656b6c584735616234345f4b6f7161763133774647664c45775162647078ab61434d69554b6379437273574c3556697a62526f4a4f4a6b6932796747444d51645556644434533968524578533942556c4556645147795f393944764c5f71426549636f334e7659426231316f424e394979483553446e36487132316b5564346732312d77526944696253714b48316e3736673044386a714979694b33703562666a78596661642d644e5278626b422d4c586a6c3958376553316450537354376f335f50384241414a644562647178ab4c7775365a79576174456757336a6b46414975586541507253464449695136645f4a5265494475646e35643136447869414538674b2d4b657572484445676c7270377a3758766f6b48506c4a76576454743250394b6d6b344561486c3568457263757161565a6d4763513449754147375652594c49707463463550487556425773463567464167424879466f52416e354732656d536a3677626e2d5761695534417641586c457a6e65645561656441514142636b747963525341616e7901566d6257334a55346c317236653379736f44536f66535a476d63505349714e495438564d51746e4d73536131494541645f54383270696b506c764853377a727138484f4e3270616e7238556f5232586444784934714b57484241763669345779506b336c5238486941714146746f664436624e777548525730576a44616b3163734343566f69574c384d39424b496c735f7a37676d6c657a44546346763259387a5a556f6f7758526e656f6950636946785177377249307547646b3558306e4a6d4a63676d6c626d69416b78325278524c43487167324e6b7837444a65584254706654333332396d6168415744797446676453526f793850546a672d684337743677793375466a5267345035476e3131656d6b316f3958376362505a4f503453347a544a6e6d464f56556c34513455686d4356463950663341544c4d7a6e6d36343231445472396f735f646d546c633155597078546d77617078ab786f376d4d755538776e5679463538696e4858487730327464665136695f776879556c4762794c73634c6a674174394443536b5946634e4a6c76595361775938765047507478726738475a7936774652347868757161683954776b38764e7431665839674c39634b69484b4d54445179766b4179385a614e506a48357a41317342334a63586e5f4841737250456f5055324c4b6f4571415f65516161672d504f4964353636326e5a2d4455617178ab786931665970416252352d5038786b483950504b653770724a2d74366a516a574f61457a554c4262696b54653277505352496b4b6e5157386666767978476a6755397a6e653261787771347a486f59347837414b50636259516f495f486e334e74313755374f436a5a7a356b567938454b50597037396d4b626d4145625958476a57556a466e7077335444634c34362d35554868422d47693069687461787a32625241416d557878746f3862716978ab576e3142376f7270436b584146384b4d776270683251727243505f67504f4236715230696f744658614d514d6a42477a57775778387753526f726c3239535838347352534a5757515736447658446a7a35725465386965374d4d744274536e7a566c7471596446484539566b552d54353872575a39674b426d6d4349634e5a7676684f4b653668783641545677617542733974417071336d6d444b6c4a73553959675f4f6235687361524d"
+/**
+ * Every SLH-DSA parameter set, with its security parameter `n` and signature size. They are
+ * kept out of {@link ALGORITHMS}: pure-JS SLH-DSA is slow enough that running the whole
+ * generic suite on each of them would dominate the test run.
+ */
+const SLH_DSA_ALGORITHMS: Array<{ alg: JwkSignatureAlgorithmName; n: number; signatureSize: number }> = [
+    {alg: "SLH-DSA-SHA2-128s", n: 16, signatureSize: 7856},
+    {alg: "SLH-DSA-SHA2-128f", n: 16, signatureSize: 17088},
+    {alg: "SLH-DSA-SHA2-192s", n: 24, signatureSize: 16224},
+    {alg: "SLH-DSA-SHA2-192f", n: 24, signatureSize: 35664},
+    {alg: "SLH-DSA-SHA2-256s", n: 32, signatureSize: 29792},
+    {alg: "SLH-DSA-SHA2-256f", n: 32, signatureSize: 49856},
+    {alg: "SLH-DSA-SHAKE-128s", n: 16, signatureSize: 7856},
+    {alg: "SLH-DSA-SHAKE-128f", n: 16, signatureSize: 17088},
+    {alg: "SLH-DSA-SHAKE-192s", n: 24, signatureSize: 16224},
+    {alg: "SLH-DSA-SHAKE-192f", n: 24, signatureSize: 35664},
+    {alg: "SLH-DSA-SHAKE-256s", n: 32, signatureSize: 29792},
+    {alg: "SLH-DSA-SHAKE-256f", n: 32, signatureSize: 49856},
+];
+
+/** Timeout of the SLH-DSA tests, whose `s` variants take seconds to sign in pure JS. */
+const SLH_DSA_TIMEOUT = 120_000;
+
+const exampleEncodedPrivateJwk ="sig:jwk:sk:aa63616c6765525332353661647901564e47664838576762626f4f5f467364582d47554d466345617868675a483758414a74377a4b384649734458734138734b6c4f4c426b75706a5155567259716733796f47697967694d384d385946745361766b44614478484e4249426365413754524b78775331524b5350317a7132724664716636384e2d6468634a7951786e4e59566d66736e65564650564730545f624761376e4f4f5a6f445f4b4c64396c693548334d4e326a416676335935726632304d51784a76585777705466364a484478464d3867524936776d51776b4c6f4144447367595073772d347031535f76517574447a424658767a456b554b77567a395438516655596977755a434c39786137704d747566335f534b39323969774c696f426b6b414d4e5830317169367952754b534d627a52612d32715039365953796473707970726c666c754c656b6c584735616234345f4b6f7161763133774647664c45775162647078ab61434d69554b6379437273574c3556697a62526f4a4f4a6b6932796747444d51645556644434533968524578533942556c4556645147795f393944764c5f71426549636f334e7659426231316f424e394979483553446e36487132316b5564346732312d77526944696253714b48316e3736673044386a714979694b33703562666a78596661642d644e5278626b422d4c586a6c3958376553316450537354376f335f50384241414a644562647178ab4c7775365a79576174456757336a6b46414975586541507253464449695136645f4a5265494475646e35643136447869414538674b2d4b657572484445676c7270377a3758766f6b48506c4a76576454743250394b6d6b344561486c3568457263757161565a6d4763513449754147375652594c49707463463550487556425773463567464167424879466f52416e354732656d536a3677626e2d5761695534417641586c457a6e65645561656441514142636b747963525341616e7901566d6257334a55346c317236653379736f44536f66535a476d63505349714e495438564d51746e4d73536131494541645f54383270696b506c764853377a727138484f4e3270616e7238556f5232586444784934714b57484241763669345779506b336c5238486941714146746f664436624e777548525730576a44616b3163734343566f69574c384d39424b496c735f7a37676d6c657a44546346763259387a5a556f6f7758526e656f6950636946785177377249307547646b3558306e4a6d4a63676d6c626d69416b78325278524c43487167324e6b7837444a65584254706654333332396d6168415744797446676453526f793850546a672d684337743677793375466a5267345035476e3131656d6b316f3958376362505a4f503453347a544a6e6d464f56556c34513455686d4356463950663341544c4d7a6e6d36343231445472396f735f646d546c633155597078546d77617078ab786f376d4d755538776e5679463538696e4858487730327464665136695f776879556c4762794c73634c6a674174394443536b5946634e4a6c76595361775938765047507478726738475a7936774652347868757161683954776b38764e7431665839674c39634b69484b4d54445179766b4179385a614e506a48357a41317342334a63586e5f4841737250456f5055324c4b6f4571415f65516161672d504f4964353636326e5a2d4455617178ab786931665970416252352d5038786b483950504b653770724a2d74366a516a574f61457a554c4262696b54653277505352496b4b6e5157386666767978476a6755397a6e653261787771347a486f59347837414b50636259516f495f486e334e74313755374f436a5a7a356b567938454b50597037396d4b626d4145625958476a57556a466e7077335444634c34362d35554868422d47693069687461787a32625241416d557878746f3862716978ab576e3142376f7270436b584146384b4d776270683251727243505f67504f4236715230696f744658614d514d6a42477a57775778387753526f726c3239535838347352534a5757515736447658446a7a35725465386965374d4d744274536e7a566c7471596446484539566b552d54353872575a39674b426d6d4349634e5a7676684f4b653668783641545677617542733974417071336d6d444b6c4a73553959675f4f6235687361524d"
 const examplePrivateJwk = {
     "alg": "RS256",
     "d": "NGfH8WgbboO_FsdX-GUMFcEaxhgZH7XAJt7zK8FIsDXsA8sKlOLBkupjQUVrYqg3yoGiygiM8M8YFtSavkDaDxHNBIBceA7TRKxwS1RKSP1zq2rFdqf68N-dhcJyQxnNYVmfsneVFPVG0T_bGa7nOOZoD_KLd9li5H3MN2jAfv3Y5rf20MQxJvXWwpTf6JHDxFM8gRI6wmQwkLoADDsgYPsw-4p1S_vQutDzBFXvzEkUKwVz9T8QfUYiwuZCL9xa7pMtuf3_SK929iwLioBkkAMNX01qi6yRuKSMbzRa-2qP96YSydspyprlfluLeklXG5ab44_Koqav13wFGfLEwQ",
@@ -719,6 +743,101 @@ describe("JWK signature keys", () => {
         it("refuses to report a seed size for RSA keys", async () => {
             const privateKey = await JwkPrivateSignatureKey.fromJwk(RSA_PRIVATE_JWK);
             expect(() => privateKey.getScheme().expectedSeedSize()).toThrow(/not derived from a seed/);
+        });
+    });
+
+    describe("SLH-DSA keys", () => {
+        it.each(SLH_DSA_ALGORITHMS)("generates, signs, verifies and re-imports a $alg key",
+            async ({alg, n, signatureSize}) => {
+                const privateKey = await JwkPrivateSignatureKey.gen(alg);
+                const publicKey = await privateKey.getPublicKey();
+
+                expect(privateKey.getAlgorithm()).toBe(alg);
+                expect(publicKey.getAlgorithm()).toBe(alg);
+                expect(privateKey.getSignatureSchemeId()).toBe(SignatureSchemeId.JWK);
+                expect(privateKey.getScheme().expectedSeedSize()).toBe(3 * n);
+                expect(privateKey.getSignatureSize()).toBe(signatureSize);
+                expect(publicKey.getSignatureSize()).toBe(signatureSize);
+
+                // `priv` holds the full 4n-byte secret key, `pub` the 2n-byte public key.
+                expect(privateKey.getRawPrivateKeyBytes().length).toBe(4 * n);
+                expect(publicKey.getRawPublicKeyBytes().length).toBe(2 * n);
+                expect(Object.keys(privateKey.getPublicJwk())).toEqual(["alg", "kty", "pub"]);
+
+                const signature = await privateKey.sign(MESSAGE);
+                expect(signature.length).toBe(signatureSize);
+                await expect(publicKey.verify(MESSAGE, signature)).resolves.toBe(true);
+                await expect(publicKey.verify(OTHER_MESSAGE, signature)).resolves.toBe(false);
+
+                const tampered = Uint8Array.from(signature);
+                tampered[0] ^= 0x01;
+                await expect(publicKey.verify(MESSAGE, tampered)).resolves.toBe(false);
+                await expect(publicKey.verify(MESSAGE, signature.slice(0, signature.length - 1))).resolves.toBe(false);
+
+                // A key re-imported from its JWKs verifies the original signature.
+                const reimported = await JwkPublicSignatureKey.fromJwk(privateKey.getPublicJwk());
+                await expect(reimported.verify(MESSAGE, signature)).resolves.toBe(true);
+                const reimportedPrivate = await JwkPrivateSignatureKey.fromJwk(privateKey.getPrivateJwk());
+                expect(reimportedPrivate.getPublicJwk()).toEqual(privateKey.getPublicJwk());
+            },
+            SLH_DSA_TIMEOUT,
+        );
+
+        it("imports a key whose 'priv' is the 3n-byte key generation seed", async () => {
+            const alg = "SLH-DSA-SHA2-128f";
+            const seed = crypto.getRandomValues(new Uint8Array(48));
+            const reference = slh_dsa_sha2_128f.keygen(seed);
+
+            const privateKey = await JwkPrivateSignatureKey.fromJwk({
+                kty: "AKP",
+                alg,
+                pub: base64url.encode(reference.publicKey),
+                priv: base64url.encode(seed),
+            });
+            expect(privateKey.getRawPrivateKeyBytes()).toEqual(seed);
+
+            const signature = await privateKey.sign(MESSAGE);
+            expect(slh_dsa_sha2_128f.verify(reference.publicKey, MESSAGE, signature)).toBe(true);
+            await expect((await privateKey.getPublicKey()).verify(MESSAGE, signature)).resolves.toBe(true);
+        }, SLH_DSA_TIMEOUT);
+
+        it("interoperates with keys produced by @noble/post-quantum", async () => {
+            const reference = slh_dsa_shake_128f.keygen();
+            const publicKey = await JwkPublicSignatureKey.fromJwk({
+                kty: "AKP",
+                alg: "SLH-DSA-SHAKE-128f",
+                pub: base64url.encode(reference.publicKey),
+            });
+            await expect(publicKey.verify(MESSAGE, slh_dsa_shake_128f.sign(reference.secretKey, MESSAGE)))
+                .resolves.toBe(true);
+        }, SLH_DSA_TIMEOUT);
+
+        it("round-trips through the default string signature encoder", async () => {
+            const privateKey = await JwkPrivateSignatureKey.gen("SLH-DSA-SHA2-128f");
+            const publicKey = await privateKey.getPublicKey();
+            const encoder = CryptoEncoderFactory.defaultStringSignatureEncoder();
+
+            const decodedPrivateKey = await encoder.decodePrivateKey(await encoder.encodePrivateKey(privateKey));
+            const decodedPublicKey = await encoder.decodePublicKey(await encoder.encodePublicKey(publicKey));
+
+            await expect(decodedPublicKey.verify(MESSAGE, await decodedPrivateKey.sign(MESSAGE))).resolves.toBe(true);
+        }, SLH_DSA_TIMEOUT);
+
+        it("rejects a 'priv' that is neither a seed nor a secret key", async () => {
+            const publicJwk = (await JwkPrivateSignatureKey.gen("SLH-DSA-SHA2-128f")).getPublicJwk();
+            await expect(JwkPrivateSignatureKey.fromJwk({...publicJwk, priv: base64url.encode(new Uint8Array(32))}))
+                .rejects.toThrow(/expected a 48-byte seed or a 64-byte/);
+        }, SLH_DSA_TIMEOUT);
+
+        it("rejects a 'pub' of the wrong size", async () => {
+            await expect(JwkPublicSignatureKey.fromJwk({
+                kty: "AKP", alg: "SLH-DSA-SHA2-256f", pub: base64url.encode(new Uint8Array(32)),
+            })).rejects.toThrow(/expected a 64-byte/);
+        });
+
+        it("rejects an unsupported SLH-DSA parameter set", async () => {
+            await expect(JwkPublicSignatureKey.fromJwk({kty: "AKP", alg: "SLH-DSA-SHA2-512s", pub: "AAAA"}))
+                .rejects.toThrow(/unsupported algorithm/);
         });
     });
 

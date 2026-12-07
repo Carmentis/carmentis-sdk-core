@@ -40,7 +40,7 @@ const REQUIRED_PRIVATE_MEMBERS: Record<JwkSignatureKeyType, readonly string[]> =
  *
  * `alg` is only retained where the key material does not already imply the primitive.
  * An `RSA` key needs it to tell RS* from PS* and to pick the digest, and an `AKP` key
- * needs it to name the ML-DSA parameter set. `EC` and `OKP` keys do not: RFC 7518 and
+ * needs it to name the ML-DSA or SLH-DSA parameter set. `EC` and `OKP` keys do not: RFC 7518 and
  * RFC 8037 bind exactly one algorithm to each signing curve, so `crv` says everything
  * `alg` would, and keeping it would only add a second spelling of the same fact — one
  * that `EdDSA` versus `Ed25519` shows is not even unique.
