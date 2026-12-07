@@ -64,7 +64,7 @@ export class AccountCrypto implements ICryptoKeyHandler {
         const seed = kdf.deriveKeyNoSalt(
             this.accountSeed,
             info,
-            64 // TODO(fix): be dynamic
+            CryptoSchemeFactory.getPkeSeedLength(schemeId)
         );
         return CryptoSchemeFactory.createPrivateDecryptionKey( schemeId, seed );
     }

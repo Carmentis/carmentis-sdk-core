@@ -23,6 +23,9 @@ import {
 import {PublicKeyEncryptionSchemeId} from "./encryption/public-key-encryption/PublicKeyEncryptionSchemeId";
 import {MlKemPublicEncryptionKey} from "./encryption/public-key-encryption/MlKemPublicEncryptionKey";
 import {MlKemPrivateDecryptionKey} from "./encryption/public-key-encryption/MlKemPrivateDecryptionKey";
+import {HybridKemPublicEncryptionKey} from "./encryption/public-key-encryption/HybridKemPublicEncryptionKey";
+import {HybridKemPrivateDecryptionKey} from "./encryption/public-key-encryption/HybridKemPrivateDecryptionKey";
+import {getHybridKemScheme, isHybridKemScheme} from "./encryption/public-key-encryption/HybridKemSchemes";
 import {PublicSignatureKey} from "./signature/PublicSignatureKey";
 import {SignatureScheme} from "./signature/SignatureScheme";
 import {PrivateSignatureKey} from "./signature/PrivateSignatureKey";
@@ -107,17 +110,43 @@ export class CryptoSchemeFactory {
     }
 
     static async createPublicEncryptionKey( schemeId: number, publicKey: Uint8Array ): Promise<AbstractPublicEncryptionKey> {
-        switch (schemeId) {
-            case PublicKeyEncryptionSchemeId.ML_KEM_768_AES_256_GCM: return new MlKemPublicEncryptionKey(publicKey)
-            default: throw Error(`Not supported scheme ID: ${schemeId}`)
-        }
+        if (schemeId === PublicKeyEncryptionSchemeId.ML_KEM_768_AES_256_GCM) return new MlKemPublicEncryptionKey(publicKey);
+        if (isHybridKemScheme(schemeId)) return new HybridKemPublicEncryptionKey(schemeId, publicKey);
+        throw Error(`Not supported scheme ID: ${schemeId}`)
     }
 
+    /**
+     * Creates the private decryption key of a public-key encryption scheme.
+     *
+     * For ML-KEM-768, `privateKeyOrSeed` is either the 64-byte key generation seed or the
+     * 2400-byte secret key that {@link AbstractPrivateDecryptionKey.getRawPrivateKey} returns.
+     * For the hybrid KEM schemes, the seed and the secret key are the same 32 bytes.
+     *
+     * @param {number} schemeId - The public-key encryption scheme identifier.
+     * @param {Uint8Array} privateKeyOrSeed - The seed or the raw private key.
+     * @return {Promise<AbstractPrivateDecryptionKey>} The private decryption key.
+     */
     static async createPrivateDecryptionKey(schemeId: number, privateKeyOrSeed: Uint8Array): Promise<AbstractPrivateDecryptionKey> {
-        switch (schemeId) {
-            case PublicKeyEncryptionSchemeId.ML_KEM_768_AES_256_GCM: return await MlKemPrivateDecryptionKey.genFromSeed(privateKeyOrSeed)
-            default: throw Error(`Not supported scheme ID: ${schemeId}`)
+        if (schemeId === PublicKeyEncryptionSchemeId.ML_KEM_768_AES_256_GCM) {
+            if (privateKeyOrSeed?.length === MlKemPrivateDecryptionKey.SECRET_KEY_LENGTH) {
+                return await MlKemPrivateDecryptionKey.fromSecretKey(privateKeyOrSeed);
+            }
+            return await MlKemPrivateDecryptionKey.genFromSeed(privateKeyOrSeed);
         }
+        if (isHybridKemScheme(schemeId)) return await HybridKemPrivateDecryptionKey.genFromSeed(schemeId, privateKeyOrSeed);
+        throw Error(`Not supported scheme ID: ${schemeId}`)
+    }
+
+    /**
+     * Returns the length of the seed a private decryption key is derived from.
+     *
+     * @param {number} schemeId - The public-key encryption scheme identifier.
+     * @return {number} The seed length, in bytes.
+     */
+    static getPkeSeedLength(schemeId: number): number {
+        if (schemeId === PublicKeyEncryptionSchemeId.ML_KEM_768_AES_256_GCM) return MlKemPrivateDecryptionKey.SEED_LENGTH;
+        if (isHybridKemScheme(schemeId)) return getHybridKemScheme(schemeId).seedLength;
+        throw Error(`Not supported scheme ID: ${schemeId}`)
     }
 
     /**

@@ -13,28 +13,49 @@ export class MlKemPrivateDecryptionKey extends AbstractPrivateDecryptionKey {
      * @param seed
      */
     static async genFromSeed(seed: Uint8Array) {
-        if (seed.length !== 64) {
+        if (seed.length !== MlKemPrivateDecryptionKey.SEED_LENGTH) {
             throw new Error(`Seed must be 64 bytes long: got length: ${seed?.length} bytes`);
         }
-        return new MlKemPrivateDecryptionKey(seed);
+        const {secretKey, publicKey} = ml_kem768.keygen(seed);
+        return new MlKemPrivateDecryptionKey(secretKey, publicKey);
+    }
+
+    /**
+     * Rebuilds a private decryption key from its expanded ML-KEM-768 secret key, as
+     * returned by {@link getRawPrivateKey}.
+     *
+     * @param {Uint8Array} secretKey - The 2400-byte ML-KEM-768 secret key.
+     * @return {Promise<MlKemPrivateDecryptionKey>} The private decryption key.
+     * @throws {Error} If the secret key has the wrong size.
+     */
+    static async fromSecretKey(secretKey: Uint8Array): Promise<MlKemPrivateDecryptionKey> {
+        if (secretKey?.length !== MlKemPrivateDecryptionKey.SECRET_KEY_LENGTH) {
+            throw new Error(
+                `ML-KEM-768 secret key must be ${MlKemPrivateDecryptionKey.SECRET_KEY_LENGTH} bytes long: ` +
+                `got length: ${secretKey?.length} bytes`,
+            );
+        }
+        // The FIPS 203 decapsulation key embeds the encapsulation (public) key.
+        return new MlKemPrivateDecryptionKey(Uint8Array.from(secretKey), ml_kem768.getPublicKey(secretKey));
     }
 
     /**
      * Generates a random private decryption key.
      */
     static async gen() {
-        const random = randomBytes(64);
-        return new MlKemPrivateDecryptionKey(random);
+        return MlKemPrivateDecryptionKey.genFromSeed(randomBytes(MlKemPrivateDecryptionKey.SEED_LENGTH));
     }
 
-    private readonly privateKey: Uint8Array;
-    private readonly publicKey: Uint8Array;
+    /** Length of the key generation seed, in bytes. */
+    static readonly SEED_LENGTH = 64;
+    /** Length of the expanded ML-KEM-768 secret key, in bytes. */
+    static readonly SECRET_KEY_LENGTH = ml_kem768.lengths.secretKey ?? 2400;
 
-    private constructor(seed: Uint8Array) {
+    private constructor(
+        private readonly privateKey: Uint8Array,
+        private readonly publicKey: Uint8Array,
+    ) {
         super()
-        const {secretKey, publicKey} = ml_kem768.keygen(seed);
-        this.privateKey = secretKey;
-        this.publicKey = publicKey;
     }
 
     getSupportedSeedLength(): number[] {

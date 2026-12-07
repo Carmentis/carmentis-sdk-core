@@ -123,17 +123,19 @@ export class ExternalKeyApplicationLedgerActorIdentity implements IApplicationLe
         identityPublicSignatureKey: PublicSignatureKey,
         mnemonic: string,
         vbSeed: Uint8Array,
+        pkeSchemeId: PublicKeyEncryptionSchemeId = PublicKeyEncryptionSchemeId.ML_KEM_768_AES_256_GCM,
     ) {
         const derivedSeed = mnemonicToSeedSync(mnemonic, '');
-        return this.createFromPublicSignatureKeyAndMnemonicDerivedSeed(identityPublicSignatureKey, derivedSeed, vbSeed);
+        return this.createFromPublicSignatureKeyAndMnemonicDerivedSeed(identityPublicSignatureKey, derivedSeed, vbSeed, pkeSchemeId);
     }
 
     static async createFromMnemonic(
         mnemonic: string,
         vbSeed: Uint8Array,
+        pkeSchemeId: PublicKeyEncryptionSchemeId = PublicKeyEncryptionSchemeId.ML_KEM_768_AES_256_GCM,
     ) {
         const derivedSeed = mnemonicToSeedSync(mnemonic, '');
-        return this.createFromMnemonicDerivedSeed(derivedSeed, vbSeed);
+        return this.createFromMnemonicDerivedSeed(derivedSeed, vbSeed, pkeSchemeId);
     }
 
 
@@ -141,6 +143,7 @@ export class ExternalKeyApplicationLedgerActorIdentity implements IApplicationLe
         identityPublicSignatureKey: PublicSignatureKey,
         seedDerivedFromMnemonic: Uint8Array, // this is a fresh seed only derived from the mnemonic,
         vbSeed: Uint8Array,
+        pkeSchemeId: PublicKeyEncryptionSchemeId = PublicKeyEncryptionSchemeId.ML_KEM_768_AES_256_GCM,
     ) {
         // we construct the actor crypto
         const walletCrypto = WalletCrypto.fromSeed(seedDerivedFromMnemonic);
@@ -148,7 +151,7 @@ export class ExternalKeyApplicationLedgerActorIdentity implements IApplicationLe
         const actorCrypto = accountCrypto.deriveActorFromVbSeed(vbSeed);
 
         // the actor private decryption key
-        const actorPrivateDecryptionKey = await actorCrypto.getPrivateDecryptionKey(PublicKeyEncryptionSchemeId.ML_KEM_768_AES_256_GCM);
+        const actorPrivateDecryptionKey = await actorCrypto.getPrivateDecryptionKey(pkeSchemeId);
         const channelKsyDerivationSeed = actorCrypto.getSeedAsBytes();
 
         return new ExternalKeyApplicationLedgerActorIdentity(
@@ -161,6 +164,7 @@ export class ExternalKeyApplicationLedgerActorIdentity implements IApplicationLe
     static async createFromMnemonicDerivedSeed(
         seedDerivedFromMnemonic: Uint8Array, // this is a fresh seed only derived from the mnemonic,
         vbSeed: Uint8Array,
+        pkeSchemeId: PublicKeyEncryptionSchemeId = PublicKeyEncryptionSchemeId.ML_KEM_768_AES_256_GCM,
     ) {
         // we construct the actor crypto
         const walletCrypto = WalletCrypto.fromSeed(seedDerivedFromMnemonic);
@@ -168,7 +172,7 @@ export class ExternalKeyApplicationLedgerActorIdentity implements IApplicationLe
         const actorCrypto = accountCrypto.deriveActorFromVbSeed(vbSeed);
 
         // the actor private decryption key
-        const actorPrivateDecryptionKey = await actorCrypto.getPrivateDecryptionKey(PublicKeyEncryptionSchemeId.ML_KEM_768_AES_256_GCM);
+        const actorPrivateDecryptionKey = await actorCrypto.getPrivateDecryptionKey(pkeSchemeId);
         const actorPublicSignatureKey = await actorCrypto.getPublicSignatureKey(SignatureSchemeId.ML_DSA_65);
         const channelKsyDerivationSeed = actorCrypto.getSeedAsBytes();
 

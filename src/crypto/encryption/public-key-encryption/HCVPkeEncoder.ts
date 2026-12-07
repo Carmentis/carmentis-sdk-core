@@ -4,15 +4,28 @@ import {EncoderFactory, EncoderInterface} from "../../../utils/encoder";
 import {HCVCodec} from "../../../utils/HCVCodec";
 import {CryptoSchemeFactory} from "../../CryptoSchemeFactory";
 import {PublicKeyEncryptionSchemeId} from "./PublicKeyEncryptionSchemeId";
+import {HYBRID_KEM_SCHEMES} from "./HybridKemSchemes";
 
 export class HCVPkeEncoder implements PkeEncoderInterface {
     private static PKE_KEY = "PKE";
     private static SK_PKE_KEY = "SK";
     private static PK_PKE_KEY = "PK";
 
-    private static readonly PKE_SCHEMES = [
+    private static readonly PKE_SCHEMES: ReadonlyArray<{ algoId: PublicKeyEncryptionSchemeId, label: string }> = [
         { algoId: PublicKeyEncryptionSchemeId.ML_KEM_768_AES_256_GCM, label: "MLKEM768AES256GCM" },
+        ...Object.values(HYBRID_KEM_SCHEMES).map(({schemeId, hcvLabel}) => ({algoId: schemeId, label: hcvLabel})),
     ];
+
+    /**
+     * Returns the HCV label of a scheme.
+     *
+     * @throws {Error} If the scheme has no HCV encoding.
+     */
+    private static labelOf(schemeId: PublicKeyEncryptionSchemeId): string {
+        const scheme = HCVPkeEncoder.PKE_SCHEMES.find(({algoId}) => algoId === schemeId);
+        if (!scheme) throw new Error(`No HCV encoding for public-key encryption scheme ID: ${schemeId}`);
+        return scheme.label;
+    }
 
     static createHexHCVPkeEncoder() {
         return new HCVPkeEncoder(EncoderFactory.bytesToHexEncoder());
@@ -55,10 +68,9 @@ export class HCVPkeEncoder implements PkeEncoderInterface {
     }
 
     async encodePrivateDecryptionKey(privateKey: AbstractPrivateDecryptionKey): Promise<string> {
-        // Note: we currently only support the ML-KEM scheme
         return HCVCodec.encode(
             HCVPkeEncoder.PKE_KEY,
-            "MLKEM768AES256GCM",
+            HCVPkeEncoder.labelOf(privateKey.getScheme().getSchemeId()),
             HCVPkeEncoder.SK_PKE_KEY,
             this.stringEncoder.encode(privateKey.getRawPrivateKey())
         )
@@ -67,7 +79,7 @@ export class HCVPkeEncoder implements PkeEncoderInterface {
     async encodePublicEncryptionKey(key: AbstractPublicEncryptionKey): Promise<string> {
         return HCVCodec.encode(
             HCVPkeEncoder.PKE_KEY,
-            "MLKEM768AES256GCM",
+            HCVPkeEncoder.labelOf(key.getScheme().getSchemeId()),
             HCVPkeEncoder.PK_PKE_KEY,
             this.stringEncoder.encode(await key.getRawPublicKey())
         )

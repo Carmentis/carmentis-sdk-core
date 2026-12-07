@@ -74,7 +74,7 @@ export class ActorCrypto implements ICryptoKeyHandler {
         const seed = kdf.deriveKeyNoSalt(
             this.actorSeed,
             info,
-            64
+            CryptoSchemeFactory.getPkeSeedLength(schemeId)
         );
         return CryptoSchemeFactory.createPrivateDecryptionKey( schemeId, seed );
     }
