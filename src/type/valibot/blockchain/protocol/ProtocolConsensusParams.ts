@@ -14,8 +14,16 @@ const EvidenceParamsSchema = val.object({
     max_bytes: val.number(),
 });
 
+const ValidatorKeyTypes = [
+    'ed25519',
+    'secp256k1',
+    'bls12_381',
+    'ml_dsa_65',
+    'secp256k1eth',
+] as const;
+
 const ValidatorParamsSchema = val.object({
-    pub_key_types: val.array(val.string()),
+    pub_key_types: val.array(val.picklist(ValidatorKeyTypes)),
 });
 
 const VersionParamsSchema = val.object({
