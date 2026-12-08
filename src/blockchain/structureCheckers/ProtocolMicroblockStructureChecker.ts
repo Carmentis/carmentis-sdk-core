@@ -20,7 +20,8 @@ export class ProtocolMicroblockStructureChecker implements IMicroblockStructureC
                 checker.group(
                     SectionConstraint.AT_MOST_ONE,
                     [
-                        [SectionConstraint.ONE, SectionType.PROTOCOL_UPDATE],
+                        [SectionConstraint.AT_MOST_ONE, SectionType.PROTOCOL_UPDATE],
+                        [SectionConstraint.AT_MOST_ONE, SectionType.PROTOCOL_CONSENSUS_PARAMETERS],
                         [SectionConstraint.ANY, SectionType.CUSTOM],
                     ]
                 );

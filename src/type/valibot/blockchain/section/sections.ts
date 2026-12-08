@@ -3,6 +3,8 @@ import * as val from 'valibot';
 import {accountId, boolean, naturalInt, number, positiveInt, string, uint8, uint8array} from "../../primitives";
 import {SectionType} from "./SectionType";
 import {ProtocolUpdateSchema} from "../protocol/ProtocolUpdate";
+import {ProtocolConsensusParamsSchema} from '../protocol/ProtocolConsensusParams';
+
 // ---------------------------------------------------------------------------
 // All virtual blockchain purpose
 // ---------------------------------------------------------------------------
@@ -56,6 +58,12 @@ export const ProtocolVariablesSectionSchema = val.object({
     protocolVariables: val.any(), // ProtocolVariables object
 })
 export type ProtocolVariablesSection = val.InferOutput<typeof ProtocolVariablesSectionSchema>;
+
+export const ProtocolConsensusParametersSectionSchema = val.object({
+    type: val.literal(SectionType.PROTOCOL_CONSENSUS_PARAMETERS),
+    params: ProtocolConsensusParamsSchema,
+})
+export type ProtocolConsensusParametersSection = val.InferOutput<typeof ProtocolConsensusParametersSectionSchema>;
 
 // ---------------------------------------------------------------------------
 // Account Sections
@@ -322,6 +330,7 @@ export const SectionSchema = val.variant(
         ProtocolCreationSectionSchema,
         ProtocolUpdateSectionSchema,
         ProtocolVariablesSectionSchema,
+        ProtocolConsensusParametersSectionSchema,
 
         AccountPublicKeySectionSchema,
         AccountTokenIssuanceSectionSchema,
