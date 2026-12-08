@@ -33,3 +33,5 @@ export const ProtocolConsensusParamsSchema = val.object({
     version: VersionParamsSchema,
     abci: ABCIParamsSchema,
 });
+
+export type ProtocolConsensusParams = val.InferOutput<typeof ProtocolConsensusParamsSchema>;
