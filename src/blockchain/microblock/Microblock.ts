@@ -192,6 +192,10 @@ export class Microblock {
      * @private
      */
     private static generatePreviousHashForGenesisMicroblock(mbType: VirtualBlockchainType, expirationDay: number = 0): Uint8Array {
+        if (expirationDay < 0 || expirationDay > 0xFFFFFFFF) {
+            throw new Error(`invalid negative-looking expiration day`);
+        }
+
         // TODO(crypto): Use a longer seed
         const genesisSeed = Crypto.Random.getBytes(24);
 
@@ -905,11 +909,12 @@ export class Microblock {
     }
 
     static extractExpirationDayFromGenesisPreviousHash(genesisPreviousHash: Uint8Array) {
-        const expirationDay =
+        const expirationDay = (
             genesisPreviousHash[1] << 24 |
             genesisPreviousHash[2] << 16 |
             genesisPreviousHash[3] << 8 |
-            genesisPreviousHash[4];
+            genesisPreviousHash[4]
+        ) >>> 0;
         return expirationDay;
     }
 

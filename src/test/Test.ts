@@ -28,6 +28,7 @@ interface AppLedgerResult {
 const noExpiration = false;
 const showRequests = false;
 const showMicroblocks = false;
+const appLedgerStorageInDays = 25 * 365;
 
 export class Test {
     private readonly provider: Provider;
@@ -179,7 +180,7 @@ export class Test {
         const accountId = await this.provider.getAccountIdFromPublicKey(pk);
         const expirationDay = noExpiration ? 0 : Utils.addDaysToTimestamp(
             Utils.getTimestampInSeconds(),
-            10
+            appLedgerStorageInDays,
         );
 
         let applicationLedger;
