@@ -299,7 +299,8 @@ APP_LEDGER[APP_LEDGER_CHANNEL_CREATION] = {
     { name: 'id',        type: DATA.TYPE_UINT8 },
     { name: 'isPrivate', type: DATA.TYPE_BOOLEAN },
     { name: 'creatorId', type: DATA.TYPE_UINT8 },
-    { name: 'name',      type: DATA.TYPE_STRING }
+    { name: 'name',      type: DATA.TYPE_STRING },
+    { name: 'keyDerivationId', type: DATA.TYPE_UINT8, optional: true }
   ]
 };
 

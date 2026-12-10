@@ -1,5 +1,5 @@
 import * as val from 'valibot';
-import {accountId, boolean, height, number, string} from "../../primitives";
+import {accountId, boolean, height, number, string, uint8array} from "../../primitives";
 import {ProtocolUpdateSchema} from "../protocol/ProtocolUpdate";
 import {ProtocolVariablesSchema} from "../protocol/ProtocolVariables";
 
@@ -46,6 +46,12 @@ export const ApplicationLedgerChannelSchema = val.object({
     name: string(),
     isPrivate: boolean(),
     creatorId: number(),
+    /**
+     * Identifier of the derivation used to obtain the symmetric keys of the channel
+     * (see ChannelKeyDerivationId). Always defined in the state: when the channel creation section
+     * does not provide it, the internal state updater applies the default derivation.
+     */
+    keyDerivationId: number(),
 });
 export type ApplicationLedgerChannel = val.InferOutput<typeof ApplicationLedgerChannelSchema>;
 
@@ -71,6 +77,13 @@ export const ApplicationLedgerActorSchema = val.object({
     subscribed: boolean(),
     signatureKeyHeight: number(),
     pkeKeyHeight: number(),
+    /**
+     * The following fields are defined once the actor has subscribed (undefined for a declared but not
+     * subscribed actor). They allow to know the keys used by an actor without fetching the subscription microblock.
+     */
+    signatureSchemeId: val.optional(number()),
+    signaturePublicKeyHash: val.optional(uint8array()),
+    pkeSchemeId: val.optional(number()),
     sharedSecrets: val.array(ApplicationLedgerSharedSecretStateSchema),
     invitations: val.array(ApplicationLedgerActorInvitationStateSchema),
 });

@@ -225,6 +225,12 @@ export class NotAllowedPkeSchemeError extends IllegalUsageError {
     }
 }
 
+export class NotSupportedChannelKeyDerivationError extends IllegalUsageError {
+    constructor(keyDerivationId: number) {
+        super(`Channel key derivation of type ${keyDerivationId} is not supported`);
+    }
+}
+
 export class InvalidChannelError extends IllegalUsageError {
     constructor(channelId: number) {
         super(`Invalid channel ID ${channelId}`);

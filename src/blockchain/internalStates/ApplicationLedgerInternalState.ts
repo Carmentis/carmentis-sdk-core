@@ -1,10 +1,16 @@
 import {SignatureSchemeId} from "../../crypto/signature/SignatureSchemeId";
 import {PublicKeyEncryptionSchemeId} from "../../crypto/encryption/public-key-encryption/PublicKeyEncryptionSchemeId";
-import {ActorNotDefinedError, ChannelAlreadyDefinedError, ChannelNotDefinedError} from "../../errors/carmentis-error";
+import {
+    ActorNotDefinedError,
+    ActorNotSubscribedError,
+    ChannelAlreadyDefinedError,
+    ChannelNotDefinedError
+} from "../../errors/carmentis-error";
 import {Hash} from "../../entities/Hash";
 import {IInternalState} from "./IInternalState";
 import {
     ApplicationLedgerActor,
+    ApplicationLedgerChannel,
     ApplicationLedgerInternalStateObject
 } from "../../type/valibot/blockchain/virtualBlockchain/internalStates";
 
@@ -75,7 +81,7 @@ export class ApplicationLedgerInternalState implements IInternalState {
         return this.internalState.channels.some(channel => channel.name === channelName)
     }
 
-    createChannel(createdChannel: {name: string; isPrivate: boolean; creatorId: number}) {
+    createChannel(createdChannel: ApplicationLedgerChannel) {
         // ensure that the creator id is defined
         if (!this.isActorDefinedById(createdChannel.creatorId)) throw new ActorNotDefinedError(`Id: ${createdChannel.creatorId}`);
 
@@ -86,7 +92,7 @@ export class ApplicationLedgerInternalState implements IInternalState {
         this.internalState.channels.push(createdChannel);
     }
 
-    createChannelWithId(channelId: number, createdChannel: { name: string; isPrivate: boolean; creatorId: number }) {
+    createChannelWithId(channelId: number, createdChannel: ApplicationLedgerChannel) {
         if (this.isChannelDefinedById(channelId)) throw new ChannelAlreadyDefinedError(`Id: ${channelId}`);
         if (this.isActorDefinedById(createdChannel.creatorId)) throw new ActorNotDefinedError(`Id: ${createdChannel.creatorId}`);
         if (this.isChannelDefinedByName(createdChannel.name)) throw new ChannelAlreadyDefinedError(createdChannel.name);
@@ -117,6 +123,46 @@ export class ApplicationLedgerInternalState implements IInternalState {
         const actor = this.internalState.actors[actorId];
         if (actor === undefined) throw new ActorNotDefinedError(`ID: ${actorId}`);
         return actor;
+    }
+
+    /**
+     * Returns the identifier of the public key encryption scheme used by a subscribed actor.
+     *
+     * @throws ActorNotSubscribedError if the actor has not subscribed yet.
+     */
+    getActorPkeSchemeId(actorId: number): PublicKeyEncryptionSchemeId {
+        const actor = this.getActorById(actorId);
+        if (actor.pkeSchemeId === undefined) throw new ActorNotSubscribedError(actorId, actor.name);
+        return actor.pkeSchemeId;
+    }
+
+    /**
+     * Returns the identifier of the signature scheme used by a subscribed actor.
+     *
+     * @throws ActorNotSubscribedError if the actor has not subscribed yet.
+     */
+    getActorSignatureSchemeId(actorId: number): SignatureSchemeId {
+        const actor = this.getActorById(actorId);
+        if (actor.signatureSchemeId === undefined) throw new ActorNotSubscribedError(actorId, actor.name);
+        return actor.signatureSchemeId;
+    }
+
+    /**
+     * Returns the SHA-256 hash of the public signature key of a subscribed actor.
+     *
+     * @throws ActorNotSubscribedError if the actor has not subscribed yet.
+     */
+    getActorSignaturePublicKeyHash(actorId: number): Uint8Array {
+        const actor = this.getActorById(actorId);
+        if (actor.signaturePublicKeyHash === undefined) throw new ActorNotSubscribedError(actorId, actor.name);
+        return actor.signaturePublicKeyHash;
+    }
+
+    /**
+     * Returns the identifier of the derivation used to obtain the symmetric keys of a channel.
+     */
+    getChannelKeyDerivationId(channelId: number): number {
+        return this.getChannelFromChannelId(channelId).keyDerivationId;
     }
 
     getNumberOfChannels() {
@@ -163,7 +209,7 @@ export class ApplicationLedgerInternalState implements IInternalState {
         this.internalState.actors[actorId] = updatedActor;
     }
 
-    updateChannel(channelId: number, updatedChannel: { name: string; isPrivate: boolean; creatorId: number }) {
+    updateChannel(channelId: number, updatedChannel: ApplicationLedgerChannel) {
         if (!this.isChannelDefinedById(channelId)) throw new ChannelNotDefinedError(`Id: ${channelId}`);
         this.internalState.channels[channelId] = updatedChannel;
     }

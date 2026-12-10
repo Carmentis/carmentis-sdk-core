@@ -8,6 +8,7 @@ import {
     DecryptionError,
     MicroBlockNotFoundInVirtualBlockchainAtHeightError,
     NoSharedSecretError,
+    NotSupportedChannelKeyDerivationError,
     ProofVerificationFailedError,
     ProtocolError,
     SectionNotFoundError,
@@ -43,6 +44,9 @@ import {ProofRecord} from "../../records/ProofRecord";
 import {OnChainRecord} from "../../records/OnChainRecord";
 import {IDecryptor} from "../../crypto/IDecryptor";
 import {IApplicationLedgerActorIdentity} from "./IApplicationLedgerActorIdentity";
+import {ChannelKeyDerivationId, isSupportedChannelKeyDerivationId} from "./ChannelKeyDerivationId";
+import {PublicKeyEncryptionSchemeId} from "../../crypto/encryption/public-key-encryption/PublicKeyEncryptionSchemeId";
+import {SignatureSchemeId} from "../../crypto/signature/SignatureSchemeId";
 
 
 export class ApplicationLedgerVb extends VirtualBlockchain<ApplicationLedgerInternalState> {
@@ -143,48 +147,21 @@ export class ApplicationLedgerVb extends VirtualBlockchain<ApplicationLedgerInte
     async getActorIdByPublicSignatureKey(publicKey: PublicSignatureKey): Promise<number> {
         const logger = Logger.getLogger([ApplicationLedgerVb.name]);
 
+        // the scheme and the hash of the public signature key of every subscribed actor are stored in the state:
+        // no microblock has to be fetched to identify the actor
         const state = this.internalState;
-        const publicKeyBytes = publicKey.getPublicKeyAsBytes();
-        for (let actorId = 0; actorId < state.getNumberOfActors(); actorId++) {
-            const actor = state.getActorById(actorId);
-            logger.debug(`Search current actor id: loop index ${actorId}`)
-            const isNotSubscribed = !actor.subscribed;
-            if (isNotSubscribed) continue;
+        const searchedSchemeId = publicKey.getSignatureSchemeId();
+        const searchedKeyHash = Crypto.Hashes.sha256AsBinary(await publicKey.getPublicKeyAsBytes());
+        const actors = state.getAllActors();
+        for (let actorId = 0; actorId < actors.length; actorId++) {
+            const actor = actors[actorId];
+            if (!actor.subscribed) continue;
+            if (actor.signatureSchemeId !== searchedSchemeId) continue;
+            if (actor.signaturePublicKeyHash === undefined) continue;
+            if (!Utils.binaryIsEqual(actor.signaturePublicKeyHash, searchedKeyHash)) continue;
 
-            try {
-                // we search for the section describing the actor subscription
-                const keyMicroblock = await this.getMicroblock(actor.signatureKeyHeight);
-                for (const section of keyMicroblock.getAllSections()) {
-                    // we search a section declaring an actor subscription
-                    if (section.type !== SectionType.APP_LEDGER_ACTOR_SUBSCRIPTION) continue;
-
-                    // we search a section focusing the current actor
-                    const {actorId: actorFocusedByThisSection} = section;
-                    const isFocusingActorInTheLoop = actorFocusedByThisSection === actorId;
-                    if (!isFocusingActorInTheLoop) continue;
-
-                    // we now ensure that the public signature key declared in the section and used by the current user are matching
-                    const {signaturePublicKey} = section;
-                    const isMatchingPublicKeys = Utils.binaryIsEqual(signaturePublicKey, await publicKeyBytes);
-                    if (!isMatchingPublicKeys) {
-                        logger.debug(`Public signature key mismatch for actor ${actor.name} (id ${actorId})`, {actor})
-                        continue;
-                    }
-
-                    logger.debug(`Matching public signature key: {actor.name} (id ${actorId})`, {actor})
-                    return actorId;
-                }
-            } catch (e) {
-                if (e instanceof MicroBlockNotFoundInVirtualBlockchainAtHeightError) {
-                    // this case is okay for actors not being registered yet
-                    logger.debug('{e}', {e})
-                } else if (e instanceof SectionNotFoundError) {
-                    // againt this error might occur if the user is not defined
-                    logger.debug('{e}', {e})
-                } else {
-                    throw e;
-                }
-            }
+            logger.debug(`Matching public signature key: {actor.name} (id ${actorId})`, {actor})
+            return actorId;
         }
 
         logger.debug('Current actor not found')
@@ -222,6 +199,26 @@ export class ApplicationLedgerVb extends VirtualBlockchain<ApplicationLedgerInte
         }
         const actorName = this.getActorNameById(actorId);
         throw new ActorNotSubscribedError(actorId, actorName)
+    }
+
+    /**
+     * Returns the identifier of the public key encryption scheme used by an actor, directly from the state.
+     *
+     * @param actorId The identifier of the actor.
+     * @throws ActorNotSubscribedError if the actor has not subscribed yet.
+     */
+    getPublicKeyEncryptionSchemeIdForActorId(actorId: number): PublicKeyEncryptionSchemeId {
+        return this.internalState.getActorPkeSchemeId(actorId);
+    }
+
+    /**
+     * Returns the identifier of the signature scheme used by an actor, directly from the state.
+     *
+     * @param actorId The identifier of the actor.
+     * @throws ActorNotSubscribedError if the actor has not subscribed yet.
+     */
+    getSignatureSchemeIdForActorId(actorId: number): SignatureSchemeId {
+        return this.internalState.getActorSignatureSchemeId(actorId);
     }
 
     /**
@@ -454,7 +451,28 @@ export class ApplicationLedgerVb extends VirtualBlockchain<ApplicationLedgerInte
         return this.deriveChannelSectionMaterial(channelKey, "CHANNEL_SECTION_IV", height, channelId, 12);
     }
 
+    /**
+     * Returns the key derivation of a channel, as defined in the state.
+     *
+     * @throws NotSupportedChannelKeyDerivationError if the derivation is not supported.
+     */
+    private getChannelKeyDerivationId(channelId: number): ChannelKeyDerivationId {
+        const keyDerivationId = this.internalState.getChannelKeyDerivationId(channelId);
+        if (!isSupportedChannelKeyDerivationId(keyDerivationId)) {
+            throw new NotSupportedChannelKeyDerivationError(keyDerivationId);
+        }
+        return keyDerivationId;
+    }
+
     private deriveChannelSectionMaterial(channelKey: Uint8Array, prefix: string, height: number, channelId: number, keyLength: number) {
+        const keyDerivationId = this.getChannelKeyDerivationId(channelId);
+        switch (keyDerivationId) {
+            case ChannelKeyDerivationId.HKDF_SHA256_V1:
+                return this.deriveChannelSectionMaterialHkdfSha256V1(channelKey, prefix, height, channelId, keyLength);
+        }
+    }
+
+    private deriveChannelSectionMaterialHkdfSha256V1(channelKey: Uint8Array, prefix: string, height: number, channelId: number, keyLength: number) {
         // since channel key has high entropy, the salt is not needed
         const salt = new Uint8Array();
 
@@ -516,6 +534,14 @@ export class ApplicationLedgerVb extends VirtualBlockchain<ApplicationLedgerInte
      * @param channelId
      */
     async deriveChannelKey(seed: Uint8Array, channelId: number) {
+        const keyDerivationId = this.getChannelKeyDerivationId(channelId);
+        switch (keyDerivationId) {
+            case ChannelKeyDerivationId.HKDF_SHA256_V1:
+                return this.deriveChannelKeyHkdfSha256V1(seed, channelId);
+        }
+    }
+
+    private async deriveChannelKeyHkdfSha256V1(seed: Uint8Array, channelId: number) {
         const genesisSeed = await this.getGenesisSeed();
         const encoder = new TextEncoder;
         const info = Utils.binaryFrom(

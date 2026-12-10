@@ -255,6 +255,8 @@ export const ApplicationLedgerChannelCreationSectionSchema = val.object({
     isPrivate: boolean(),
     creatorId: naturalInt(),
     name: string(),
+    // optional with no default: the internal state updater applies the default derivation when absent
+    keyDerivationId: val.optional(uint8()),
 })
 export type ApplicationLedgerChannelCreationSection = val.InferOutput<typeof ApplicationLedgerChannelCreationSectionSchema>;
 

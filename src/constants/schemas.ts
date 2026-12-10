@@ -274,7 +274,8 @@ const APP_LEDGER_VB_STATE: Schema = {
             definition: [
                 { name: 'name',      type: DATA.TYPE_STRING },
                 { name: 'isPrivate', type: DATA.TYPE_BOOLEAN },
-                { name: 'creatorId', type: DATA.TYPE_UINT8 }
+                { name: 'creatorId', type: DATA.TYPE_UINT8 },
+                { name: 'keyDerivationId', type: DATA.TYPE_UINT8 }
             ]
         },
         {
@@ -285,6 +286,9 @@ const APP_LEDGER_VB_STATE: Schema = {
                 { name: 'subscribed',         type: DATA.TYPE_BOOLEAN },
                 { name: 'signatureKeyHeight', type: DATA.TYPE_UINT48 },
                 { name: 'pkeKeyHeight',       type: DATA.TYPE_UINT48 },
+                { name: 'signatureSchemeId',      type: DATA.TYPE_UINT8,  optional: true },
+                { name: 'signaturePublicKeyHash', type: DATA.TYPE_BIN256, optional: true },
+                { name: 'pkeSchemeId',            type: DATA.TYPE_UINT8,  optional: true },
                 {
                     name: 'sharedSecrets',
                     type: DATA.TYPE_ARRAY_OF | DATA.TYPE_OBJECT,

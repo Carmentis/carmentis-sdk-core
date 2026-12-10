@@ -9,8 +9,14 @@ import {
     InvalidActorError,
     InvalidChannelError,
     NotAllowedPkeSchemeError,
-    NotAllowedSignatureSchemeError
+    NotAllowedSignatureSchemeError,
+    NotSupportedChannelKeyDerivationError
 } from "../../errors/carmentis-error";
+import {Crypto} from "../../crypto/crypto";
+import {
+    DEFAULT_CHANNEL_KEY_DERIVATION_ID,
+    isSupportedChannelKeyDerivationId
+} from "../virtualBlockchains/ChannelKeyDerivationId";
 import {Logger} from "../../utils/Logger";
 import {IApplicationLedgerInternalStateUpdater, IInternalStateUpdater} from "../internalStates/IInternalStateUpdater";
 import {ApplicationLedgerInternalState} from "../internalStates/ApplicationLedgerInternalState";
@@ -168,6 +174,12 @@ export class AppLedgerLocalStateUpdaterV1 implements IInternalStateUpdater<Appli
         actor.subscribed = true;
         actor.signatureKeyHeight = mbHeight;
         actor.pkeKeyHeight = mbHeight;
+
+        // we keep the schemes and the hash of the public signature key in the state to avoid
+        // fetching the subscription microblock each time they are needed
+        actor.signatureSchemeId = checkedSignatureSchemeId;
+        actor.signaturePublicKeyHash = Crypto.Hashes.sha256AsBinary(section.signaturePublicKey);
+        actor.pkeSchemeId = checkedPkeSchemeId;
     }
 
     async channelCreationCallback(section: ApplicationLedgerChannelCreationSection, localState: ApplicationLedgerInternalState) {
@@ -181,10 +193,17 @@ export class AppLedgerLocalStateUpdaterV1 implements IInternalStateUpdater<Appli
             throw new ChannelAlreadyDefinedError(createdChannelName);
         }
         
+        // the key derivation is optional in the section: when absent, the default derivation is used
+        const keyDerivationId = section.keyDerivationId ?? DEFAULT_CHANNEL_KEY_DERIVATION_ID;
+        if (!isSupportedChannelKeyDerivationId(keyDerivationId)) {
+            throw new NotSupportedChannelKeyDerivationError(keyDerivationId);
+        }
+
         localState.createChannel({
             name: section.name,
             isPrivate: section.isPrivate,
-            creatorId: section.creatorId
+            creatorId: section.creatorId,
+            keyDerivationId,
         });
     }
 
