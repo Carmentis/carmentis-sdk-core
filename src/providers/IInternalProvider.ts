@@ -11,6 +11,7 @@ export interface IInternalProvider {
     getMicroblockBody(identifier: Uint8Array): Promise<Uint8Array | null>;
     getSerializedVirtualBlockchainState(identifier: Uint8Array): Promise<Uint8Array | null>;
     getAccountByPublicKeyHash(publicKeyHash: Uint8Array): Promise<Uint8Array | null>;
+    getSerializedMicroblockByHeight(virtualBlockchainId: Uint8Array, height: number): Promise<Uint8Array | null>;
 
     setMicroblockVbInformation(identifier: Uint8Array, data: Uint8Array): Promise<void>;
     setSerializedMicroblockHeader(identifier: Uint8Array, serializedHeader: Uint8Array): Promise<void>;
@@ -18,4 +19,6 @@ export interface IInternalProvider {
     setMicroblockHeader(identifier: Uint8Array, header: MicroblockHeader): Promise<void>;
     setMicroblockBody(identifier: Uint8Array, body: MicroblockBody): Promise<void>;
     setSerializedVirtualBlockchainState(identifier: Uint8Array, data: Uint8Array): Promise<void>;
+    setSerializedMicroblockByHeight(virtualBlockchainId: Uint8Array, height: number, serializedMicroblock: Uint8Array): Promise<void>;
+    setAccountByPublicKeyHash(publicKeyHash: Uint8Array, accountHash: Uint8Array): Promise<void>;
 }

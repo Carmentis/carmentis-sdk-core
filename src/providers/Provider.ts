@@ -89,10 +89,16 @@ export class Provider extends AbstractProvider {
         const logger = Logger.getLogger([Provider.name]);
         logger.debug(`Account hash ${externalAccountHash} is associated to public key hash ${publicKeyHash}`)
 
-        // TODO: save it locally
+        await this.internalProvider.setAccountByPublicKeyHash(publicKeyHash, externalAccountHash.accountHash);
         return externalAccountHash.accountHash;
     }
 
+    /**
+     * Returns the virtual blockchain state, preferring the local copy.
+     *
+     * Warning: a locally cached state is returned as is, without revalidation against the network.
+     * Use {@link getVirtualBlockchainStatus} to obtain an up-to-date state.
+     */
     async getVirtualBlockchainState(virtualBlockchainId: Uint8Array): Promise<VirtualBlockchainState | null> {
         this.logger.info(`Getting state for virtual blockchain ${Utils.binaryToHexa(virtualBlockchainId)}`);
         const serializedVirtualBlockchainState = await this.internalProvider.getSerializedVirtualBlockchainState(virtualBlockchainId);
@@ -237,6 +243,8 @@ export class Provider extends AbstractProvider {
         const receivedSerializedHeader = await this.externalProvider.getMicroblockInformation(microblockHash.toBytes());
         if (receivedSerializedHeader !== null) {
             this.logger.info(`Header for microblock ${microblockHash.encode()} found remotely: {header}:`, { header: receivedSerializedHeader.header });
+            // microblocks are immutable (identified by their hash): caching is always safe
+            await this.internalProvider.setMicroblockHeader(microblockHash.toBytes(), receivedSerializedHeader.header);
             return receivedSerializedHeader.header;
         } else {
             throw new MicroBlockNotFoundError();
@@ -244,9 +252,16 @@ export class Provider extends AbstractProvider {
     }
 
     async getSerializedMicroblockByHeight(virtualBlockchainId: Uint8Array, height: number): Promise<Uint8Array | null> {
+        const localMicroblock = await this.internalProvider.getSerializedMicroblockByHeight(virtualBlockchainId, height);
+        if (localMicroblock !== null) {
+            this.logger.info(`Microblock found locally`);
+            return localMicroblock;
+        }
         const receivedMicroblock = await this.externalProvider.getSerializedMicroblockByHeight(virtualBlockchainId, height);
         if (receivedMicroblock !== null) {
             this.logger.info(`Microblock found remotely`);
+            // an anchored microblock at a given height never changes
+            await this.internalProvider.setSerializedMicroblockByHeight(virtualBlockchainId, height, receivedMicroblock);
             return receivedMicroblock;
         } else {
             throw new MicroBlockNotFoundError();
@@ -261,6 +276,10 @@ export class Provider extends AbstractProvider {
         } else {
             const receivedInfo = await this.externalProvider.getMicroblockInformation(microblockHash.toBytes());
             if (receivedInfo !== null) {
+                await this.internalProvider.setMicroblockVbInformation(microblockHash.toBytes(), BlockchainUtils.encodeVirtualBlockchainInfo({
+                    virtualBlockchainId: receivedInfo.virtualBlockchainId,
+                    virtualBlockchainType: receivedInfo.virtualBlockchainType,
+                }));
                 return Hash.from(receivedInfo.virtualBlockchainId);
             } else {
                 throw new MicroBlockNotFoundError();
