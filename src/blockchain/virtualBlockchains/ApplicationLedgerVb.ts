@@ -44,6 +44,7 @@ import {ProofRecord} from "../../records/ProofRecord";
 import {OnChainRecord} from "../../records/OnChainRecord";
 import {IDecryptor} from "../../crypto/IDecryptor";
 import {IApplicationLedgerActorIdentity} from "./IApplicationLedgerActorIdentity";
+import {ApplicationLedgerActor} from "../../type/valibot/blockchain/virtualBlockchain/internalStates";
 import {ChannelKeyDerivationId, isSupportedChannelKeyDerivationId} from "./ChannelKeyDerivationId";
 import {PublicKeyEncryptionSchemeId} from "../../crypto/encryption/public-key-encryption/PublicKeyEncryptionSchemeId";
 import {SignatureSchemeId} from "../../crypto/signature/SignatureSchemeId";
@@ -139,10 +140,25 @@ export class ApplicationLedgerVb extends VirtualBlockchain<ApplicationLedgerInte
     }
 
     /**
-     * Retrieves the public encryption key of an actor by its identifier.
+     * Retrieves the actor using the given public signature key.
      *
-     * @param actorId The identifier of the actor.
-     * @returns The public encryption key of the actor.
+     * The search only relies on the internal state (no microblock is fetched).
+     *
+     * @param publicKey The public signature key of the searched actor.
+     * @returns The actor (as stored in the internal state) owning this public signature key.
+     * @throws CurrentActorNotFoundError if no subscribed actor uses this public signature key.
+     */
+    async getActorByPublicSignatureKey(publicKey: PublicSignatureKey): Promise<ApplicationLedgerActor> {
+        const actorId = await this.getActorIdByPublicSignatureKey(publicKey);
+        return this.internalState.getActorById(actorId);
+    }
+
+    /**
+     * Retrieves the identifier of the actor using the given public signature key.
+     *
+     * @param publicKey The public signature key of the searched actor.
+     * @returns The identifier of the actor owning this public signature key.
+     * @throws CurrentActorNotFoundError if no subscribed actor uses this public signature key.
      */
     async getActorIdByPublicSignatureKey(publicKey: PublicSignatureKey): Promise<number> {
         const logger = Logger.getLogger([ApplicationLedgerVb.name]);

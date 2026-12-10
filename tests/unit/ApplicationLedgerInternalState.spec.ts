@@ -148,6 +148,9 @@ describe('ApplicationLedger internal state: actor schemes and channel key deriva
         const getMicroblock = vi.spyOn(vb, 'getMicroblock');
         expect(await vb.getActorIdByPublicSignatureKey(publicKey)).toBe(0);
         expect(getMicroblock).not.toHaveBeenCalled();
+        const actor = await vb.getActorByPublicSignatureKey(publicKey);
+        expect(actor.name).toBe("test");
+        expect(getMicroblock).not.toHaveBeenCalled();
         expect(vb.getSignatureSchemeIdForActorId(0)).toBe(publicKey.getSignatureSchemeId());
         expect(vb.getInternalState().getChannelKeyDerivationId(0)).toBe(ChannelKeyDerivationId.HKDF_SHA256_V1);
     });
