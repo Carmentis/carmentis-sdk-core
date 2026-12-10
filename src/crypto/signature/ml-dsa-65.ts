@@ -128,6 +128,10 @@ export class MLDSA65PrivateSignatureKey extends BasePrivateSignatureKey {
         return this.seed;
     }
 
+    getSignatureKeyAsBytes(): Uint8Array {
+        return this.signatureKey;
+    }
+
     /**
      * Signs the provided data using the signature key.
      *

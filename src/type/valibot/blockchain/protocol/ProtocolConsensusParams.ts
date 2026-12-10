@@ -34,12 +34,17 @@ const ABCIParamsSchema = val.object({
     vote_extensions_enable_height: val.number(),
 });
 
+const AuthorityParamsSchema = val.object({
+    authority: val.string(),
+})
+
 export const ProtocolConsensusParamsSchema = val.object({
     block: BlockParamsSchema,
     evidence: EvidenceParamsSchema,
     validator: ValidatorParamsSchema,
     version: VersionParamsSchema,
     abci: ABCIParamsSchema,
+    authority: AuthorityParamsSchema,
 });
 
 export type ProtocolConsensusParams = val.InferOutput<typeof ProtocolConsensusParamsSchema>;
