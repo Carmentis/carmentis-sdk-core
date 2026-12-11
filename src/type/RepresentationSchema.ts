@@ -13,6 +13,7 @@ export const RepresentationSchema = v.object({
 	format: v.enum(RepresentationFormat),
 	relativePath: v.optional(v.array(v.union([v.string(), v.number()]))),
 	template: v.string(),
+	options: v.optional(v.record(v.string(), v.unknown())),
 });
 
 export type Representation = v.InferOutput<typeof RepresentationSchema>
