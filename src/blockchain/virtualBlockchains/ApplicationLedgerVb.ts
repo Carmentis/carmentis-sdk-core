@@ -154,6 +154,22 @@ export class ApplicationLedgerVb extends VirtualBlockchain<ApplicationLedgerInte
     }
 
     /**
+     * Tells whether the given public signature key is registered as a subscribed actor.
+     *
+     * @param publicKey The public signature key to look for.
+     * @returns true if a subscribed actor uses this key, false otherwise.
+     */
+    async isPublicSignatureKeyRegistered(publicKey: PublicSignatureKey): Promise<boolean> {
+        try {
+            await this.getActorIdByPublicSignatureKey(publicKey);
+            return true;
+        } catch (e) {
+            if (e instanceof CurrentActorNotFoundError) return false;
+            throw e;
+        }
+    }
+
+    /**
      * Retrieves the identifier of the actor using the given public signature key.
      *
      * @param publicKey The public signature key of the searched actor.
