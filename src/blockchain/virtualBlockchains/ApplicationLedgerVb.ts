@@ -435,7 +435,6 @@ export class ApplicationLedgerVb extends VirtualBlockchain<ApplicationLedgerInte
                         const channelKey = await this.getChannelKey(currentActorId, channelId, hostIdentity);
                         const channelSectionKey = this.deriveChannelSectionKey(channelKey, height, channelId);
                         const channelSectionIv = this.deriveChannelSectionIv(channelKey, height, channelId);
-                        logger.debug(`Channel key for channel id ${channelId} and Channel section key at height ${height} derived `)
                         const data = Crypto.Aes.decryptGcm(channelSectionKey, encryptedData, channelSectionIv);
 
                         logger.debug(`Allowed to access private channel {channelName} (channel id={channelId})`, () => ({
