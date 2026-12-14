@@ -255,8 +255,12 @@ export const ApplicationLedgerChannelCreationSectionSchema = val.object({
     isPrivate: boolean(),
     creatorId: naturalInt(),
     name: string(),
-    // optional with no default: the internal state updater applies the default derivation when absent
-    keyDerivationId: val.optional(uint8()),
+    /** Derivation of the channel key from the creator seed (see ChannelKeyDerivationId). */
+    channelKeyDerivationId: uint8(),
+    /** Derivation of the section key and nonce from the channel key (see ChannelSectionKeyDerivationId). */
+    sectionKeyDerivationId: uint8(),
+    /** Encryption scheme of the private channel data (see ChannelEncryptionSchemeId). */
+    encryptionSchemeId: uint8(),
 })
 export type ApplicationLedgerChannelCreationSection = val.InferOutput<typeof ApplicationLedgerChannelCreationSectionSchema>;
 

@@ -9,6 +9,8 @@ import {
     MicroBlockNotFoundInVirtualBlockchainAtHeightError,
     NoSharedSecretError,
     NotSupportedChannelKeyDerivationError,
+    NotSupportedChannelSectionKeyDerivationError,
+    NotSupportedChannelEncryptionSchemeError,
     ProofVerificationFailedError,
     ProtocolError,
     SectionNotFoundError,
@@ -45,7 +47,20 @@ import {OnChainRecord} from "../../records/OnChainRecord";
 import {IDecryptor} from "../../crypto/IDecryptor";
 import {IApplicationLedgerActorIdentity} from "./IApplicationLedgerActorIdentity";
 import {ApplicationLedgerActor} from "../../type/valibot/blockchain/virtualBlockchain/internalStates";
-import {ChannelKeyDerivationId, isSupportedChannelKeyDerivationId} from "./ChannelKeyDerivationId";
+import {
+    ChannelKeyDerivationId,
+    ChannelSectionKeyDerivationId,
+    isSupportedChannelKeyDerivationId,
+    isSupportedChannelSectionKeyDerivationId
+} from "./ChannelKeyDerivationId";
+import {
+    ChannelEncryptionSchemeDescriptor,
+    ChannelEncryptionSchemeId,
+    decryptChannelData,
+    getChannelEncryptionScheme,
+    isChannelEncryptionScheme
+} from "../../crypto/encryption/symmetric-encryption/ChannelEncryptionSchemes";
+import {lengthPrefixedConcat} from "../../crypto/encryption/public-key-encryption/EtsiCatKdf";
 import {PublicKeyEncryptionSchemeId} from "../../crypto/encryption/public-key-encryption/PublicKeyEncryptionSchemeId";
 import {SignatureSchemeId} from "../../crypto/signature/SignatureSchemeId";
 
@@ -391,7 +406,6 @@ export class ApplicationLedgerVb extends VirtualBlockchain<ApplicationLedgerInte
     private async getMicroblockMerkleRecord(height: number, hostIdentity?: IApplicationLedgerActorIdentity) {
         const microblock = await this.getMicroblock(height);
         const listOfChannels: { channelId: number, isPublic: boolean, merkleRootHash: Uint8Array, data: Uint8Array }[] = [];
-        console.log("listOfChannels", listOfChannels);
 
         // we load the public channels that should be always accessible
         for (const section of microblock.getAllSections()) {
@@ -427,15 +441,14 @@ export class ApplicationLedgerVb extends VirtualBlockchain<ApplicationLedgerInte
 
             // if the current actor is found, then we attempt to decrypt the private channels
             if (typeof currentActorId === 'number') {
-                for (const section of microblock.getAllSections()) {
+                for (const [sectionIndex, section] of microblock.getAllSections().entries()) {
                     // we only focus on private channel data sections
                     if (section.type !== SectionType.APP_LEDGER_PRIVATE_CHANNEL_DATA) continue;
                     const {channelId, encryptedData, merkleRootHash} = section;
                     try {
                         const channelKey = await this.getChannelKey(currentActorId, channelId, hostIdentity);
-                        const channelSectionKey = this.deriveChannelSectionKey(channelKey, height, channelId);
-                        const channelSectionIv = this.deriveChannelSectionIv(channelKey, height, channelId);
-                        const data = Crypto.Aes.decryptGcm(channelSectionKey, encryptedData, channelSectionIv);
+                        const {schemeId, key, nonce} = this.deriveChannelSectionKeyMaterial(channelKey, height, channelId, sectionIndex);
+                        const data = decryptChannelData(schemeId, key, nonce, encryptedData);
 
                         logger.debug(`Allowed to access private channel {channelName} (channel id={channelId})`, () => ({
                             channelName: this.getChannelNameById(channelId),
@@ -474,16 +487,33 @@ export class ApplicationLedgerVb extends VirtualBlockchain<ApplicationLedgerInte
         return merkleRecord;
     }
 
-    deriveChannelSectionKey(channelKey: Uint8Array, height: number, channelId: number) {
-        return this.deriveChannelSectionMaterial(channelKey, "CHANNEL_SECTION_KEY", height, channelId, 32);
-    }
-
-    deriveChannelSectionIv(channelKey: Uint8Array, height: number, channelId: number) {
-        return this.deriveChannelSectionMaterial(channelKey, "CHANNEL_SECTION_IV", height, channelId, 12);
+    /**
+     * Derives the key and nonce encrypting a private channel data section, for the encryption scheme
+     * of the channel. The section is identified by the height of its microblock and by its index in
+     * the microblock, so that two sections never share a (key, nonce) pair.
+     *
+     * @throws NotSupportedChannelSectionKeyDerivationError if the section key derivation is not supported.
+     * @throws NotSupportedChannelEncryptionSchemeError if the encryption scheme is not supported.
+     */
+    deriveChannelSectionKeyMaterial(channelKey: Uint8Array, height: number, channelId: number, sectionIndex: number): {
+        schemeId: ChannelEncryptionSchemeId,
+        key: Uint8Array,
+        nonce: Uint8Array
+    } {
+        const scheme = this.getChannelEncryptionScheme(channelId);
+        const sectionKeyDerivationId = this.getChannelSectionKeyDerivationId(channelId);
+        switch (sectionKeyDerivationId) {
+            case ChannelSectionKeyDerivationId.HKDF_SHA256_V1:
+                return {
+                    schemeId: scheme.schemeId,
+                    key: this.deriveChannelSectionMaterialHkdfSha256V1(channelKey, "KEY", scheme, height, channelId, sectionIndex, scheme.keyLength),
+                    nonce: this.deriveChannelSectionMaterialHkdfSha256V1(channelKey, "NONCE", scheme, height, channelId, sectionIndex, scheme.nonceLength),
+                };
+        }
     }
 
     /**
-     * Returns the key derivation of a channel, as defined in the state.
+     * Returns the channel key derivation of a channel, as defined in the state.
      *
      * @throws NotSupportedChannelKeyDerivationError if the derivation is not supported.
      */
@@ -495,29 +525,58 @@ export class ApplicationLedgerVb extends VirtualBlockchain<ApplicationLedgerInte
         return keyDerivationId;
     }
 
-    private deriveChannelSectionMaterial(channelKey: Uint8Array, prefix: string, height: number, channelId: number, keyLength: number) {
-        const keyDerivationId = this.getChannelKeyDerivationId(channelId);
-        switch (keyDerivationId) {
-            case ChannelKeyDerivationId.HKDF_SHA256_V1:
-                return this.deriveChannelSectionMaterialHkdfSha256V1(channelKey, prefix, height, channelId, keyLength);
+    /**
+     * Returns the section key derivation of a channel, as defined in the state.
+     *
+     * @throws NotSupportedChannelSectionKeyDerivationError if the derivation is not supported.
+     */
+    private getChannelSectionKeyDerivationId(channelId: number): ChannelSectionKeyDerivationId {
+        const keyDerivationId = this.internalState.getChannelSectionKeyDerivationId(channelId);
+        if (!isSupportedChannelSectionKeyDerivationId(keyDerivationId)) {
+            throw new NotSupportedChannelSectionKeyDerivationError(keyDerivationId);
         }
+        return keyDerivationId;
     }
 
-    private deriveChannelSectionMaterialHkdfSha256V1(channelKey: Uint8Array, prefix: string, height: number, channelId: number, keyLength: number) {
-        // since channel key has high entropy, the salt is not needed
-        const salt = new Uint8Array();
+    /**
+     * Returns the encryption scheme of a channel, as defined in the state.
+     *
+     * @throws NotSupportedChannelEncryptionSchemeError if the scheme is not supported.
+     */
+    private getChannelEncryptionScheme(channelId: number): ChannelEncryptionSchemeDescriptor {
+        const encryptionSchemeId = this.internalState.getChannelEncryptionSchemeId(channelId);
+        if (!isChannelEncryptionScheme(encryptionSchemeId)) {
+            throw new NotSupportedChannelEncryptionSchemeError(encryptionSchemeId);
+        }
+        return getChannelEncryptionScheme(encryptionSchemeId);
+    }
 
-        const encoder = new TextEncoder;
-        const info = Utils.binaryFrom(
-            encoder.encode(prefix),
-            encoder.encode("HEIGHT"),
+    /**
+     * HKDF-SHA-256 section key derivation, version 1.
+     *
+     * `info = LP("CARMENTIS-CHANNEL-SECTION-V1") ‖ LP(usage) ‖ LP(scheme label) ‖ LP(u48(height)) ‖ LP(u48(channelId)) ‖ LP(u48(sectionIndex))`,
+     * where LP is the 4-byte big-endian length prefix. The scheme label gives each encryption scheme its own key.
+     * The salt is empty since the channel key has full entropy.
+     */
+    private deriveChannelSectionMaterialHkdfSha256V1(
+        channelKey: Uint8Array,
+        usage: "KEY" | "NONCE",
+        scheme: ChannelEncryptionSchemeDescriptor,
+        height: number,
+        channelId: number,
+        sectionIndex: number,
+        length: number,
+    ): Uint8Array {
+        const encoder = new TextEncoder();
+        const info = lengthPrefixedConcat(
+            encoder.encode("CARMENTIS-CHANNEL-SECTION-V1"),
+            encoder.encode(usage),
+            encoder.encode(scheme.label),
             new Uint8Array(Utils.intToByteArray(height, 6)),
-            encoder.encode("CHANNEL_ID"),
             new Uint8Array(Utils.intToByteArray(channelId, 6)),
+            new Uint8Array(Utils.intToByteArray(sectionIndex, 6)),
         );
-
-        const hkdf = new HKDF();
-        return hkdf.deriveKey(channelKey, salt, info, keyLength);
+        return new HKDF().deriveKeyNoSalt(channelKey, info, length);
     }
 
     /**
@@ -544,7 +603,6 @@ export class ApplicationLedgerVb extends VirtualBlockchain<ApplicationLedgerInte
         const state = this.internalState;
         const creatorId = state.getChannelCreatorIdFromChannelId(channelId);
         if (creatorId === actorId) {
-            console.log(`getChannelKey: Actor ${actorId} is the creator of channel ${channelId}: deriving channel key`)            
             const usedSeed = await identity.getChannelKeysDerivationSeed();
             const channelKey = await this.deriveChannelKey(
                 usedSeed,

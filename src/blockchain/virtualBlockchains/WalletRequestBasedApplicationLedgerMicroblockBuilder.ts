@@ -1,4 +1,12 @@
 import {ApplicationLedgerMicroblockBuilder} from "./ApplicationLedgerMicroblockBuilder";
+import {
+    DEFAULT_CHANNEL_KEY_DERIVATION_ID,
+    DEFAULT_CHANNEL_SECTION_KEY_DERIVATION_ID
+} from "./ChannelKeyDerivationId";
+import {
+    DEFAULT_CHANNEL_ENCRYPTION_SCHEME_ID,
+    encryptChannelData
+} from "../../crypto/encryption/symmetric-encryption/ChannelEncryptionSchemes";
 import {ApplicationLedgerVb} from "./ApplicationLedgerVb";
 import {
     AbstractPrivateDecryptionKey,
@@ -136,7 +144,10 @@ export class WalletRequestBasedApplicationLedgerMicroblockBuilder extends Applic
                 id: freeChannelId,
                 isPrivate: !def.public,
                 creatorId: authorId,
-                name: def.name
+                name: def.name,
+                channelKeyDerivationId: DEFAULT_CHANNEL_KEY_DERIVATION_ID,
+                sectionKeyDerivationId: DEFAULT_CHANNEL_SECTION_KEY_DERIVATION_ID,
+                encryptionSchemeId: DEFAULT_CHANNEL_ENCRYPTION_SCHEME_ID,
             }
             this.mbUnderConstruction.addSection(section);
             await this.updateStateWithSection(section);
@@ -211,9 +222,10 @@ export class WalletRequestBasedApplicationLedgerMicroblockBuilder extends Applic
             } else {
                 const height = this.vb.getHeight() + 1; // we are constructing a microblock so the height should be incremented to consider this microblock
                 const channelKey = await this.vb.getChannelKey(authorId, channelId, hostIdentity);
-                const channelSectionKey = this.vb.deriveChannelSectionKey(channelKey, height, channelId);
-                const channelSectionIv = this.vb.deriveChannelSectionIv(channelKey, height, channelId);
-                const encryptedData = Crypto.Aes.encryptGcm(channelSectionKey, channelData.data, channelSectionIv);
+                // the section is appended to the microblock: its index is the current number of sections
+                const sectionIndex = this.mbUnderConstruction.getNumberOfSections();
+                const {schemeId, key, nonce} = this.vb.deriveChannelSectionKeyMaterial(channelKey, height, channelId, sectionIndex);
+                const encryptedData = encryptChannelData(schemeId, key, nonce, channelData.data);
                 const section: ApplicationLedgerPrivateChannelDataSection = {
                     type: SectionType.APP_LEDGER_PRIVATE_CHANNEL_DATA,
                     channelId: channelId,

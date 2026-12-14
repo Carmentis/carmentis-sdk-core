@@ -159,10 +159,24 @@ export class ApplicationLedgerInternalState implements IInternalState {
     }
 
     /**
-     * Returns the identifier of the derivation used to obtain the symmetric keys of a channel.
+     * Returns the identifier of the derivation of the channel key from the creator seed.
      */
     getChannelKeyDerivationId(channelId: number): number {
-        return this.getChannelFromChannelId(channelId).keyDerivationId;
+        return this.getChannelFromChannelId(channelId).channelKeyDerivationId;
+    }
+
+    /**
+     * Returns the identifier of the derivation of the section key and nonce from the channel key.
+     */
+    getChannelSectionKeyDerivationId(channelId: number): number {
+        return this.getChannelFromChannelId(channelId).sectionKeyDerivationId;
+    }
+
+    /**
+     * Returns the identifier of the encryption scheme of the private channel data.
+     */
+    getChannelEncryptionSchemeId(channelId: number): number {
+        return this.getChannelFromChannelId(channelId).encryptionSchemeId;
     }
 
     getNumberOfChannels() {

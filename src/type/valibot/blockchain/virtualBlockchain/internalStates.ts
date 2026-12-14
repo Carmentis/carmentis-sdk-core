@@ -46,12 +46,12 @@ export const ApplicationLedgerChannelSchema = val.object({
     name: string(),
     isPrivate: boolean(),
     creatorId: number(),
-    /**
-     * Identifier of the derivation used to obtain the symmetric keys of the channel
-     * (see ChannelKeyDerivationId). Always defined in the state: when the channel creation section
-     * does not provide it, the internal state updater applies the default derivation.
-     */
-    keyDerivationId: number(),
+    /** Derivation of the channel key from the creator seed (see ChannelKeyDerivationId). */
+    channelKeyDerivationId: number(),
+    /** Derivation of the section key and nonce from the channel key (see ChannelSectionKeyDerivationId). */
+    sectionKeyDerivationId: number(),
+    /** Encryption scheme of the private channel data (see ChannelEncryptionSchemeId). */
+    encryptionSchemeId: number(),
 });
 export type ApplicationLedgerChannel = val.InferOutput<typeof ApplicationLedgerChannelSchema>;
 

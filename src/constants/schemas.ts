@@ -275,7 +275,9 @@ const APP_LEDGER_VB_STATE: Schema = {
                 { name: 'name',      type: DATA.TYPE_STRING },
                 { name: 'isPrivate', type: DATA.TYPE_BOOLEAN },
                 { name: 'creatorId', type: DATA.TYPE_UINT8 },
-                { name: 'keyDerivationId', type: DATA.TYPE_UINT8 }
+                { name: 'channelKeyDerivationId', type: DATA.TYPE_UINT8 },
+                { name: 'sectionKeyDerivationId', type: DATA.TYPE_UINT8 },
+                { name: 'encryptionSchemeId',     type: DATA.TYPE_UINT8 }
             ]
         },
         {

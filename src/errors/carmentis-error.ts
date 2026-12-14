@@ -231,6 +231,18 @@ export class NotSupportedChannelKeyDerivationError extends IllegalUsageError {
     }
 }
 
+export class NotSupportedChannelSectionKeyDerivationError extends IllegalUsageError {
+    constructor(keyDerivationId: number) {
+        super(`Channel section key derivation of type ${keyDerivationId} is not supported`);
+    }
+}
+
+export class NotSupportedChannelEncryptionSchemeError extends IllegalUsageError {
+    constructor(encryptionSchemeId: number) {
+        super(`Channel encryption scheme of type ${encryptionSchemeId} is not supported`);
+    }
+}
+
 export class InvalidChannelError extends IllegalUsageError {
     constructor(channelId: number) {
         super(`Invalid channel ID ${channelId}`);

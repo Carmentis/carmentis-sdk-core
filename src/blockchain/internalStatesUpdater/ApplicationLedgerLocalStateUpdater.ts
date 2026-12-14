@@ -10,13 +10,16 @@ import {
     InvalidChannelError,
     NotAllowedPkeSchemeError,
     NotAllowedSignatureSchemeError,
-    NotSupportedChannelKeyDerivationError
+    NotSupportedChannelEncryptionSchemeError,
+    NotSupportedChannelKeyDerivationError,
+    NotSupportedChannelSectionKeyDerivationError
 } from "../../errors/carmentis-error";
 import {Crypto} from "../../crypto/crypto";
 import {
-    DEFAULT_CHANNEL_KEY_DERIVATION_ID,
-    isSupportedChannelKeyDerivationId
+    isSupportedChannelKeyDerivationId,
+    isSupportedChannelSectionKeyDerivationId
 } from "../virtualBlockchains/ChannelKeyDerivationId";
+import {isChannelEncryptionScheme} from "../../crypto/encryption/symmetric-encryption/ChannelEncryptionSchemes";
 import {Logger} from "../../utils/Logger";
 import {IApplicationLedgerInternalStateUpdater, IInternalStateUpdater} from "../internalStates/IInternalStateUpdater";
 import {ApplicationLedgerInternalState} from "../internalStates/ApplicationLedgerInternalState";
@@ -193,17 +196,25 @@ export class AppLedgerLocalStateUpdaterV1 implements IInternalStateUpdater<Appli
             throw new ChannelAlreadyDefinedError(createdChannelName);
         }
         
-        // the key derivation is optional in the section: when absent, the default derivation is used
-        const keyDerivationId = section.keyDerivationId ?? DEFAULT_CHANNEL_KEY_DERIVATION_ID;
-        if (!isSupportedChannelKeyDerivationId(keyDerivationId)) {
-            throw new NotSupportedChannelKeyDerivationError(keyDerivationId);
+        // the cryptographic choices of the channel are mandatory and must be supported
+        const {channelKeyDerivationId, sectionKeyDerivationId, encryptionSchemeId} = section;
+        if (!isSupportedChannelKeyDerivationId(channelKeyDerivationId)) {
+            throw new NotSupportedChannelKeyDerivationError(channelKeyDerivationId);
+        }
+        if (!isSupportedChannelSectionKeyDerivationId(sectionKeyDerivationId)) {
+            throw new NotSupportedChannelSectionKeyDerivationError(sectionKeyDerivationId);
+        }
+        if (!isChannelEncryptionScheme(encryptionSchemeId)) {
+            throw new NotSupportedChannelEncryptionSchemeError(encryptionSchemeId);
         }
 
         localState.createChannel({
             name: section.name,
             isPrivate: section.isPrivate,
             creatorId: section.creatorId,
-            keyDerivationId,
+            channelKeyDerivationId,
+            sectionKeyDerivationId,
+            encryptionSchemeId,
         });
     }
 

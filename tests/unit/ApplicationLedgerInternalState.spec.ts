@@ -8,8 +8,17 @@ import {Crypto} from "../../src/crypto/crypto";
 import {Utils} from "../../src/utils/utils";
 import {BlockchainUtils} from "../../src/utils/BlockchainUtils";
 import {VirtualBlockchainType} from "../../src/type/VirtualBlockchainType";
-import {ActorNotSubscribedError, NotSupportedChannelKeyDerivationError} from "../../src/errors/carmentis-error";
-import {ChannelKeyDerivationId} from "../../src/blockchain/virtualBlockchains/ChannelKeyDerivationId";
+import {
+    ActorNotSubscribedError,
+    NotSupportedChannelEncryptionSchemeError,
+    NotSupportedChannelKeyDerivationError,
+    NotSupportedChannelSectionKeyDerivationError
+} from "../../src/errors/carmentis-error";
+import {
+    ChannelKeyDerivationId,
+    ChannelSectionKeyDerivationId
+} from "../../src/blockchain/virtualBlockchains/ChannelKeyDerivationId";
+import {ChannelEncryptionSchemeId} from "../../src/crypto/encryption/symmetric-encryption/ChannelEncryptionSchemes";
 import {ProtocolInternalState} from "../../src/blockchain/internalStates/ProtocolInternalState";
 import {ApplicationLedgerVb} from "../../src/blockchain/virtualBlockchains/ApplicationLedgerVb";
 import {VirtualBlockchainSeed} from "../../src/blockchain/virtualBlockchains/VirtualBlockchainSeed";
@@ -51,15 +60,19 @@ const actorSubscriptionSection: Section = {
     pkePublicKey: new Uint8Array([9, 9, 9]),
 };
 
-function channelCreation(keyDerivationId?: number): Section {
+function channelCreation(overrides: Record<string, number | undefined> = {}): Section {
     const section: any = {
         type: SectionType.APP_LEDGER_CHANNEL_CREATION,
         id: 0,
         isPrivate: true,
         creatorId: 0,
         name: "main",
+        channelKeyDerivationId: ChannelKeyDerivationId.HKDF_SHA256_V1,
+        sectionKeyDerivationId: ChannelSectionKeyDerivationId.HKDF_SHA256_V1,
+        encryptionSchemeId: ChannelEncryptionSchemeId.AES_256_GCM_SIV,
+        ...overrides,
     };
-    if (keyDerivationId !== undefined) section.keyDerivationId = keyDerivationId;
+    for (const key of Object.keys(section)) if (section[key] === undefined) delete section[key];
     return section;
 }
 
@@ -81,20 +94,25 @@ describe('ApplicationLedger internal state: actor schemes and channel key deriva
         expect(state.getActorSignaturePublicKeyHash(0)).toEqual(Crypto.Hashes.sha256AsBinary(SIGNATURE_PUBLIC_KEY));
     });
 
-    it('applies the default key derivation when the channel creation does not specify one', async () => {
-        const state = await apply(ApplicationLedgerInternalState.createInitialState(), actorCreationSection, channelCreation());
+    it('stores the cryptographic identifiers of the channel', async () => {
+        const state = await apply(ApplicationLedgerInternalState.createInitialState(), actorCreationSection,
+            channelCreation({encryptionSchemeId: ChannelEncryptionSchemeId.AES_256_GCM}));
         expect(state.getChannelKeyDerivationId(0)).toBe(ChannelKeyDerivationId.HKDF_SHA256_V1);
+        expect(state.getChannelSectionKeyDerivationId(0)).toBe(ChannelSectionKeyDerivationId.HKDF_SHA256_V1);
+        expect(state.getChannelEncryptionSchemeId(0)).toBe(ChannelEncryptionSchemeId.AES_256_GCM);
     });
 
-    it('keeps an explicit supported key derivation', async () => {
-        const state = await apply(ApplicationLedgerInternalState.createInitialState(), actorCreationSection, channelCreation(1));
-        expect(state.getChannelKeyDerivationId(0)).toBe(1);
-    });
-
-    it('rejects an unsupported key derivation', async () => {
+    it.each([
+        ['channel key derivation', {channelKeyDerivationId: 99}, NotSupportedChannelKeyDerivationError],
+        ['section key derivation', {sectionKeyDerivationId: 99}, NotSupportedChannelSectionKeyDerivationError],
+        ['encryption scheme', {encryptionSchemeId: 99}, NotSupportedChannelEncryptionSchemeError],
+        ['missing channel key derivation', {channelKeyDerivationId: undefined}, NotSupportedChannelKeyDerivationError],
+        ['missing section key derivation', {sectionKeyDerivationId: undefined}, NotSupportedChannelSectionKeyDerivationError],
+        ['missing encryption scheme', {encryptionSchemeId: undefined}, NotSupportedChannelEncryptionSchemeError],
+    ])('rejects an unsupported %s', async (_name, overrides, error) => {
         await expect(
-            apply(ApplicationLedgerInternalState.createInitialState(), actorCreationSection, channelCreation(2))
-        ).rejects.toThrow(NotSupportedChannelKeyDerivationError);
+            apply(ApplicationLedgerInternalState.createInitialState(), actorCreationSection, channelCreation(overrides))
+        ).rejects.toThrow(error);
     });
 
     it('encodes and decodes a state with and without the optional actor fields', async () => {
@@ -153,5 +171,24 @@ describe('ApplicationLedger internal state: actor schemes and channel key deriva
         expect(getMicroblock).not.toHaveBeenCalled();
         expect(vb.getSignatureSchemeIdForActorId(0)).toBe(publicKey.getSignatureSchemeId());
         expect(vb.getInternalState().getChannelKeyDerivationId(0)).toBe(ChannelKeyDerivationId.HKDF_SHA256_V1);
+        expect(vb.getInternalState().getChannelSectionKeyDerivationId(0)).toBe(ChannelSectionKeyDerivationId.HKDF_SHA256_V1);
+        expect(vb.getInternalState().getChannelEncryptionSchemeId(0)).toBe(ChannelEncryptionSchemeId.AES_256_GCM_SIV);
+
+        // the section key material is deterministic and depends on the encryption scheme of the channel
+        const channelKey = new Uint8Array(32).fill(7);
+        const siv = vb.deriveChannelSectionKeyMaterial(channelKey, 2, 0, 5);
+        expect(siv.schemeId).toBe(ChannelEncryptionSchemeId.AES_256_GCM_SIV);
+        expect(siv.key).toHaveLength(32);
+        expect(siv.nonce).toHaveLength(12);
+        expect(vb.deriveChannelSectionKeyMaterial(channelKey, 2, 0, 5)).toEqual(siv);
+        expect(vb.deriveChannelSectionKeyMaterial(channelKey, 3, 0, 5).key).not.toEqual(siv.key);
+        const otherSection = vb.deriveChannelSectionKeyMaterial(channelKey, 2, 0, 6);
+        expect(otherSection.key).not.toEqual(siv.key);
+        expect(otherSection.nonce).not.toEqual(siv.nonce);
+        vi.spyOn(vb.getInternalState(), 'getChannelEncryptionSchemeId').mockReturnValue(ChannelEncryptionSchemeId.AES_256_GCM);
+        const gcm = vb.deriveChannelSectionKeyMaterial(channelKey, 2, 0, 5);
+        expect(gcm.schemeId).toBe(ChannelEncryptionSchemeId.AES_256_GCM);
+        expect(gcm.key).not.toEqual(siv.key);
+        expect(gcm.nonce).not.toEqual(siv.nonce);
     });
 });
