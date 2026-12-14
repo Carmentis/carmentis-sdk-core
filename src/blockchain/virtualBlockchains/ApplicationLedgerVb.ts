@@ -410,11 +410,11 @@ export class ApplicationLedgerVb extends VirtualBlockchain<ApplicationLedgerInte
         // we load the public channels that should be always accessible
         for (const section of microblock.getAllSections()) {
             if (section.type !== SectionType.APP_LEDGER_PUBLIC_CHANNEL_DATA) continue;
-            const {channelId, data} = section;
+            const {channelId, merkleRootHash, data} = section;
             listOfChannels.push({
                 channelId: channelId,
                 isPublic: true,
-                merkleRootHash: Utils.getNullHash(),
+                merkleRootHash: merkleRootHash,
                 data: data
             });
         }
@@ -797,14 +797,10 @@ export class ApplicationLedgerVb extends VirtualBlockchain<ApplicationLedgerInte
         const listOfChannels: { channelId: number, merkleRootHash: Uint8Array }[] = [];
 
         for (const section of onChainMicroblock.getAllSections()) {
-            if (section.type === SectionType.APP_LEDGER_PUBLIC_CHANNEL_DATA) {
-                const {channelId} = section;
-                listOfChannels.push({
-                    channelId,
-                    merkleRootHash: Utils.getNullHash(),
-                });
-            }
-            else if (section.type === SectionType.APP_LEDGER_PRIVATE_CHANNEL_DATA) {
+            if (
+                section.type === SectionType.APP_LEDGER_PUBLIC_CHANNEL_DATA ||
+                section.type === SectionType.APP_LEDGER_PRIVATE_CHANNEL_DATA
+            ) {
                 const {channelId, merkleRootHash} = section;
                 listOfChannels.push({
                     channelId,

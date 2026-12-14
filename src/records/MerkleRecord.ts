@@ -94,9 +94,6 @@ export class MerkleRecord {
 
     getChannelRootHash(channelId: number) {
         const channel = this.getChannel(channelId);
-        if (this.publicChannels.has(channelId)) {
-            return Utils.getNullHash();
-        }
         const tree = new MerkleTree;
 
         for (const entry of channel.positionedLeaves) {

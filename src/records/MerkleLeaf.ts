@@ -215,6 +215,7 @@ export class MerkleLeaf {
             case MerkleLeafTypeEnum.Public: {
                 return {
                     path,
+                    index,
                     type: ProofFieldTypeEnum.Public,
                     value: data.value,
                 }

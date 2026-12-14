@@ -296,6 +296,7 @@ export type ApplicationLedgerActorSubscriptionSection = val.InferOutput<typeof A
 export const ApplicationLedgerPublicChannelDataSectionSchema = val.object({
     type: val.literal(SectionType.APP_LEDGER_PUBLIC_CHANNEL_DATA),
     channelId: naturalInt(),
+    merkleRootHash: accountId(),
     data: uint8array(),
 })
 export type ApplicationLedgerPublicChannelDataSection = val.InferOutput<typeof ApplicationLedgerPublicChannelDataSectionSchema>;

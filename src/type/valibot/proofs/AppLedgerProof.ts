@@ -242,6 +242,7 @@ export enum ProofFieldTypeEnum {
 
 const ProofFieldPublicSchema = v.object({
     path: PathSchema,
+    index: v.number(),
     type: v.literal(ProofFieldTypeEnum.Public),
     value: PrimitiveValueSchema,
 });

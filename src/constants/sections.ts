@@ -341,8 +341,9 @@ APP_LEDGER[APP_LEDGER_ACTOR_SUBSCRIPTION] = {
 APP_LEDGER[APP_LEDGER_PUBLIC_CHANNEL_DATA] = {
   label: 'APP_LEDGER_PUBLIC_CHANNEL_DATA',
   definition: [
-    { name: 'channelId', type: DATA.TYPE_UINT8 },
-    { name: 'data',      type: DATA.TYPE_BINARY }
+    { name: 'channelId',      type: DATA.TYPE_UINT8 },
+    { name: 'merkleRootHash', type: DATA.TYPE_BIN256 },
+    { name: 'data',           type: DATA.TYPE_BINARY }
   ]
 };
 

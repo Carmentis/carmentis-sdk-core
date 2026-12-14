@@ -172,15 +172,14 @@ export class OnChainRecord {
         // optionally check root hashes
         if (checkHashes) {
             for (const [channelId, channel] of this.channelMap) {
-                if (!this.publicChannels.has(channelId)) {
-                    const rootHash = merkleRecord.getChannelRootHash(channelId);
-                    if (!Utils.binaryIsEqual(rootHash, channel.rootHash)) {
-                        throw new Error(
-                            `inconsistent Merkle root hash for private channel ${channelId} ` +
-                            `(computed ${Utils.binaryToHexa(rootHash)}, ` +
-                            `on-chain value is ${Utils.binaryToHexa(channel.rootHash)})`
-                        )
-                    }
+                const rootHash = merkleRecord.getChannelRootHash(channelId);
+                if (!Utils.binaryIsEqual(rootHash, channel.rootHash)) {
+                    const visibility = this.publicChannels.has(channelId) ? 'public' : 'private';
+                    throw new Error(
+                        `inconsistent Merkle root hash for ${visibility} channel ${channelId} ` +
+                        `(computed ${Utils.binaryToHexa(rootHash)}, ` +
+                        `on-chain value is ${Utils.binaryToHexa(channel.rootHash)})`
+                    )
                 }
             }
         }

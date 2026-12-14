@@ -215,6 +215,7 @@ export class WalletRequestBasedApplicationLedgerMicroblockBuilder extends Applic
                 const section: ApplicationLedgerPublicChannelDataSection = {
                     type: SectionType.APP_LEDGER_PUBLIC_CHANNEL_DATA,
                     channelId: channelId,
+                    merkleRootHash: merkleRootHash,
                     data: channelData.data
                 }
                 this.mbUnderConstruction.addSection(section)

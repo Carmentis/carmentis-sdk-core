@@ -15,7 +15,7 @@ import {WalletCrypto} from "../../src/wallet/WalletCrypto";
 import {Hash} from "../../src/entities/Hash";
 import {Utils} from "../../src/utils/utils";
 import {decryptChannelData} from "../../src/crypto/encryption/symmetric-encryption/ChannelEncryptionSchemes";
-import {DecryptionError} from "../../src/errors/carmentis-error";
+import {DecryptionError, ProofVerificationFailedError} from "../../src/errors/carmentis-error";
 
 describe('WalletRequestBasedApplicationLedgerMicroblockBuilder', () => {
     it('should not invite the creator of a channel on its own channel', async () => {
@@ -131,4 +131,65 @@ describe('WalletRequestBasedApplicationLedgerMicroblockBuilder', () => {
         const merkleRecord = await (vb as any).getMicroblockMerkleRecord(1, identity);
         expect(merkleRecord.getChannelIds().sort()).toEqual([0, 1]);
     })
+
+    describe('public channel Merkle tree', () => {
+        const buildMicroblock = async () => {
+            const provider = ProviderFactory.createInMemoryProvider();
+            vi.spyOn(provider, 'getProtocolState').mockResolvedValue(ProtocolInternalState.createInitialState());
+            const vb = ApplicationLedgerVb.createApplicationLedgerVirtualBlockchain(provider);
+            const builder = await WalletRequestBasedApplicationLedgerMicroblockBuilder.createFromEmptyVirtualBlockchain(
+                Hash.from(Utils.getNullHash()),
+                vb,
+                VirtualBlockchainSeed.create(VirtualBlockchainType.APP_LEDGER_VIRTUAL_BLOCKCHAIN, 0)
+            );
+            const identity = new CryptoHandlerApplicationLedgerActorIdentityAdapter(
+                WalletCrypto.generateWallet().getDefaultAccountCrypto()
+            );
+            // a public channel and a private channel in the same microblock
+            const mb = await builder.createMicroblockFromStateUpdateRequest(identity, {
+                channels: [{name: "pub", public: true}, {name: "priv", public: false}],
+                actors: [{name: "test"}],
+                data: {title: "Public report", year: 2026, secret: "hidden"},
+                channelAssignations: [
+                    {channelName: "pub", fieldPath: "this.title"},
+                    {channelName: "pub", fieldPath: "this.year"},
+                    {channelName: "priv", fieldPath: "this.secret"},
+                ],
+                author: "test"
+            });
+            vi.spyOn(vb, 'getMicroblock').mockResolvedValue(mb);
+            const proofChannels = await (vb as any).getProofChannels(identity, 1);
+            return {vb, mb, proofChannels};
+        };
+
+        it('stores a non-null Merkle root hash in the public channel section', async () => {
+            const {mb} = await buildMicroblock();
+            const publicSections = mb.getSectionsByType(SectionType.APP_LEDGER_PUBLIC_CHANNEL_DATA) as any[];
+            expect(publicSections).toHaveLength(1);
+            expect(Utils.binaryToHexa(publicSections[0].merkleRootHash)).not.toEqual("0".repeat(64));
+        });
+
+        it('imports a valid proof containing a public and a private channel', async () => {
+            const {vb, proofChannels} = await buildMicroblock();
+            const data = await vb.importMicroblockProof({height: 1, channels: proofChannels});
+            expect(data).toEqual({title: "Public report", year: 2026, secret: "hidden"});
+        });
+
+        it('rejects a proof whose public field has been modified', async () => {
+            const {vb, proofChannels} = await buildMicroblock();
+            const publicChannel = proofChannels.find((channel: any) => channel.isPublic);
+            const titleField = publicChannel.fields.find((field: any) => JSON.stringify(field.path) === '["title"]');
+            titleField.value = "Forged report";
+            await expect(vb.importMicroblockProof({height: 1, channels: proofChannels}))
+                .rejects.toThrow(ProofVerificationFailedError);
+        });
+
+        it('rejects a proof whose private field has been modified', async () => {
+            const {vb, proofChannels} = await buildMicroblock();
+            const privateChannel = proofChannels.find((channel: any) => !channel.isPublic);
+            privateChannel.fields[0].value = "forged";
+            await expect(vb.importMicroblockProof({height: 1, channels: proofChannels}))
+                .rejects.toThrow(ProofVerificationFailedError);
+        });
+    });
 });

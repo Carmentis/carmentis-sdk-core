@@ -64,11 +64,10 @@ export class ProofRecord {
             const leaves: PositionedLeaf[] = [];
             for (const field of proofChannel.fields) {
                 const leaf = MerkleLeaf.fromProofFormat(field);
-                const index = field.type == ProofFieldTypeEnum.Public ? 0 : field.index;
                 leaves.push({
                     leaf,
                     path: field.path,
-                    index,
+                    index: field.index,
                 });
             }
             const witnessesHexList = proofChannel.witnesses;
@@ -127,10 +126,7 @@ export class ProofRecord {
     }
 
     private buildTrees() {
-        for (const [ channelId, channel ] of this.channelMap) {
-            if (this.publicChannels.has(channelId)) {
-                continue;
-            }
+        for (const channel of this.channelMap.values()) {
             for (const entry of channel.leaves) {
                 if (entry === null) continue;
                 channel.tree.setLeaf(entry.index, entry.leaf.getHash(entry.path));
@@ -141,10 +137,7 @@ export class ProofRecord {
     }
 
     private buildWitnesses() {
-        for (const [ channelId, channel ] of this.channelMap) {
-            if (this.publicChannels.has(channelId)) {
-                continue;
-            }
+        for (const channel of this.channelMap.values()) {
             const knownPositions = new Set<number>;
             for (const entry of channel.leaves) {
                 if (entry === null) continue;
@@ -221,9 +214,6 @@ export class ProofRecord {
 
     getRootHashAsBinary(channelId: number) {
         const channel = this.getChannel(channelId);
-        if (this.publicChannels.has(channelId)) {
-            return Utils.getNullHash();
-        }
         const rootHash = channel.tree.getRootHash();
         return rootHash;
     }

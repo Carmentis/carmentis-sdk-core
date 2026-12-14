@@ -70,9 +70,15 @@ describe('Record', () => {
         const onChainData = onChainRecord.getOnChainData(1);
         const onChainRootHashAsHex = Utils.binaryToHexa(onChainData.merkleRootHash);
         expect(onChainRootHashAsHex).not.toEqual("0".repeat(64));
+        // public channels also have a Merkle tree: their root hash is not null and can be recomputed
         const onChainPublicData = onChainRecord.getOnChainData(2);
         const onChainPublicRootHashAsHex = Utils.binaryToHexa(onChainPublicData.merkleRootHash);
-        expect(onChainPublicRootHashAsHex).toEqual("0".repeat(64));
+        expect(onChainPublicData.isPublic).toBe(true);
+        expect(onChainPublicRootHashAsHex).not.toEqual("0".repeat(64));
+        const rebuiltPublicOnChainRecord = new OnChainRecord;
+        rebuiltPublicOnChainRecord.addOnChainData(2, true, onChainPublicData.merkleRootHash, onChainPublicData.data);
+        const rebuiltPublicMerkleRecord = rebuiltPublicOnChainRecord.toMerkleRecord(true);
+        expect(Utils.binaryToHexa(rebuiltPublicMerkleRecord.getChannelRootHash(2))).toEqual(onChainPublicRootHashAsHex);
 
         // rebuild a MerkleRecord from the on-chain data
         // and then a ProofRecord from this MerkleRecord
@@ -144,5 +150,61 @@ describe('Record', () => {
         const rebuiltProofRecord = ProofRecord.fromMerkleRecord(rebuiltMerkleRecord);
         const rebuiltProofRootHashAsHex = rebuiltProofRecord.getRootHashAsHexString(1);
         expect(rebuiltProofRootHashAsHex).toEqual(onChainRootHashAsHex);
+    });
+
+    describe('public channels', () => {
+        const publicJson = {
+            "title": "Public report",
+            "year": 2026,
+            "approved": true,
+            "tags": [ "a", "b" ],
+        };
+
+        const buildPublicRecord = () => {
+            const record = Record.fromObject(publicJson);
+            record.setChannel("this.*", 3);
+            record.setChannelAsPublic(3);
+            const merkleRecord = MerkleRecord.fromRecordByChannels(RecordByChannels.fromRecord(record));
+            const onChainData = OnChainRecord.fromMerkleRecord(merkleRecord).getOnChainData(3);
+            return {merkleRecord, onChainData, rootHashAsHex: Utils.binaryToHexa(onChainData.merkleRootHash)};
+        };
+
+        it('computes a deterministic root hash for a public channel', () => {
+            const first = buildPublicRecord();
+            const second = buildPublicRecord();
+            expect(first.rootHashAsHex).not.toEqual("0".repeat(64));
+            expect(second.rootHashAsHex).toEqual(first.rootHashAsHex);
+        });
+
+        it('detects an on-chain public root hash that does not match the data', () => {
+            const {onChainData} = buildPublicRecord();
+            const onChainRecord = new OnChainRecord;
+            onChainRecord.addOnChainData(3, true, new Uint8Array(32).fill(0xAA), onChainData.data);
+            expect(() => onChainRecord.toMerkleRecord(true)).toThrow(/public channel 3/);
+        });
+
+        it('keeps the root hash of a public proof with omitted fields', () => {
+            const {merkleRecord, rootHashAsHex} = buildPublicRecord();
+            const proofRecord = ProofRecord.fromMerkleRecord(merkleRecord);
+            expect(proofRecord.getRootHashAsHexString(3)).toEqual(rootHashAsHex);
+            proofRecord.removeField([ "year" ]);
+            proofRecord.removeField([ "tags", 0 ]);
+            const proofChannels = proofRecord.toProofChannels();
+            expect(proofChannels[0].isPublic).toBe(true);
+            expect(proofChannels[0].witnesses.length).toBeGreaterThan(0);
+
+            const rebuilt = ProofRecord.fromProofChannels(proofChannels);
+            expect(rebuilt.getRootHashAsHexString(3)).toEqual(rootHashAsHex);
+            // a removed array element leaves a hole, serialized as null (same behaviour as private channels)
+            expect(JSON.stringify(rebuilt.toJson())).toEqual(JSON.stringify({ "title": "Public report", "approved": true, "tags": [ null, "b" ] }));
+        });
+
+        it('changes the root hash when a public field of a proof is modified', () => {
+            const {merkleRecord, rootHashAsHex} = buildPublicRecord();
+            const proofChannels = ProofRecord.fromMerkleRecord(merkleRecord).toProofChannels();
+            const titleField = proofChannels[0].fields.find(field => JSON.stringify(field.path) === '["title"]') as any;
+            titleField.value = "Forged report";
+            expect(ProofRecord.fromProofChannels(proofChannels).getRootHashAsHexString(3)).not.toEqual(rootHashAsHex);
+        });
     });
 })
