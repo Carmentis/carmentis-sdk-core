@@ -120,7 +120,7 @@ export class ApplicationLedgerVb extends VirtualBlockchain<ApplicationLedgerInte
         const stateUpdater = InternalStateUpdaterFactory.createApplicationLedgerInternalStateUpdater(
             applicationLedgerInternalStateUpdaterVersion
         );
-        return stateUpdater.updateState(this.provider, this.internalState, microblock);
+        return stateUpdater.updateState(this.provider, state, microblock);
     }
     
     protected checkMicroblockStructure(microblock:Microblock) {

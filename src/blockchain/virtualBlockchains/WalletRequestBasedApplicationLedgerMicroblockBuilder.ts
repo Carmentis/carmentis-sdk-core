@@ -303,7 +303,6 @@ export class WalletRequestBasedApplicationLedgerMicroblockBuilder extends Applic
         logger.info(`Actor {guestName} invited to channel ${channelName}`, () => ({
             guestName: actorName,
         }))
-        logger.debug(`Channel key for channel ${channelName}: ${channelKey}`)
 
         // we create the section containing the encrypted channel key (that can only be decrypted by the host and the guest)
         const section: ApplicationLedgerChannelInvitationSection = {

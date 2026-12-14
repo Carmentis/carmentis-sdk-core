@@ -9,7 +9,11 @@ import {Utils} from "../../src/utils/utils";
 import {BlockchainUtils} from "../../src/utils/BlockchainUtils";
 import {VirtualBlockchainType} from "../../src/type/VirtualBlockchainType";
 import {
+    ActorNotDefinedError,
     ActorNotSubscribedError,
+    CannotSubscribeError,
+    ChannelNotDefinedError,
+    InvalidActorError,
     NotSupportedChannelEncryptionSchemeError,
     NotSupportedChannelKeyDerivationError,
     NotSupportedChannelSectionKeyDerivationError
@@ -74,6 +78,17 @@ function channelCreation(overrides: Record<string, number | undefined> = {}): Se
     };
     for (const key of Object.keys(section)) if (section[key] === undefined) delete section[key];
     return section;
+}
+
+function invitation(overrides: Record<string, number> = {}): Section {
+    return {
+        type: SectionType.APP_LEDGER_CHANNEL_INVITATION,
+        channelId: 0,
+        hostId: 0,
+        guestId: 1,
+        encryptedChannelKey: new Uint8Array([1]),
+        ...overrides,
+    } as Section;
 }
 
 describe('ApplicationLedger internal state: actor schemes and channel key derivation', () => {
@@ -190,5 +205,91 @@ describe('ApplicationLedger internal state: actor schemes and channel key deriva
         expect(gcm.schemeId).toBe(ChannelEncryptionSchemeId.AES_256_GCM);
         expect(gcm.key).not.toEqual(siv.key);
         expect(gcm.nonce).not.toEqual(siv.nonce);
+    });
+
+    describe('atomicity', () => {
+        it('does not modify the given state when applying a single section', async () => {
+            const initial = ApplicationLedgerInternalState.createInitialState();
+            const updater = new AppLedgerLocalStateUpdaterV1();
+            const provider = ProviderFactory.createInMemoryProvider();
+            const updated = await updater.updateStateFromSection(provider, initial, actorCreationSection, 1);
+            expect(updated.getNumberOfActors()).toBe(1);
+            expect(initial.getNumberOfActors()).toBe(0);
+        });
+
+        it('leaves the given state untouched when a microblock is rejected on a later section', async () => {
+            const initial = ApplicationLedgerInternalState.createInitialState();
+            const updater = new AppLedgerLocalStateUpdaterV1();
+            const provider = ProviderFactory.createInMemoryProvider();
+            const microblock: any = {
+                getHeight: () => 1,
+                // the actor and the channel are valid, the invitation references an unknown guest
+                getAllSections: () => [actorCreationSection, channelCreation(), invitation({guestId: 5})],
+            };
+            await expect(updater.updateState(provider, initial, microblock)).rejects.toThrow(ActorNotDefinedError);
+            expect(initial.getNumberOfActors()).toBe(0);
+            expect(initial.getNumberOfChannels()).toBe(0);
+        });
+
+        it('returns a new state with all the sections of an accepted microblock', async () => {
+            const initial = ApplicationLedgerInternalState.createInitialState();
+            const updater = new AppLedgerLocalStateUpdaterV1();
+            const provider = ProviderFactory.createInMemoryProvider();
+            const microblock: any = {getHeight: () => 1, getAllSections: () => [actorCreationSection, channelCreation()]};
+            const updated = await updater.updateState(provider, initial, microblock);
+            expect(updated.getNumberOfActors()).toBe(1);
+            expect(updated.getNumberOfChannels()).toBe(1);
+            expect(initial.getNumberOfActors()).toBe(0);
+        });
+    });
+
+    describe('actor existence checks', () => {
+        const secondActorCreation: Section = {...actorCreationSection, id: 1, name: "bob"} as Section;
+        const twoActors = async () => apply(
+            ApplicationLedgerInternalState.createInitialState(), actorCreationSection, secondActorCreation, channelCreation()
+        );
+
+        it('rejects a channel created by an undefined actor', async () => {
+            await expect(apply(ApplicationLedgerInternalState.createInitialState(), channelCreation({creatorId: 0})))
+                .rejects.toThrow(ActorNotDefinedError);
+        });
+
+        it('rejects the subscription of an undefined actor', async () => {
+            await expect(apply(ApplicationLedgerInternalState.createInitialState(), actorSubscriptionSection))
+                .rejects.toThrow(CannotSubscribeError);
+        });
+
+        it('accepts an invitation between two defined actors on a defined channel', async () => {
+            const state = await apply(await twoActors(), invitation({hostId: 0, guestId: 1}));
+            expect(state.getActorById(1).invitations).toEqual([{channelId: 0, height: 1}]);
+        });
+
+        it.each([
+            ['an undefined host', {hostId: 7}, ActorNotDefinedError],
+            ['an undefined guest', {guestId: 7}, ActorNotDefinedError],
+            ['an undefined channel', {channelId: 3}, ChannelNotDefinedError],
+            ['the host as guest', {hostId: 1, guestId: 1}, InvalidActorError],
+        ])('rejects an invitation with %s', async (_name, overrides, error) => {
+            await expect(apply(await twoActors(), invitation(overrides))).rejects.toThrow(error);
+        });
+
+        it.each([
+            ['an undefined host', {hostId: 7}, ActorNotDefinedError],
+            ['an undefined guest', {guestId: 7}, ActorNotDefinedError],
+            ['the host as guest', {hostId: 0, guestId: 0}, InvalidActorError],
+        ])('rejects a shared secret with %s', async (_name, overrides, error) => {
+            const section = {type: SectionType.APP_LEDGER_SHARED_SECRET, hostId: 0, guestId: 1, encryptedSharedKey: new Uint8Array(), ...overrides} as Section;
+            await expect(apply(await twoActors(), section)).rejects.toThrow(error);
+        });
+
+        it('rejects an author or an endorser that is not defined', async () => {
+            const state = await twoActors();
+            await expect(apply(state, {type: SectionType.APP_LEDGER_AUTHOR, authorId: 9} as Section))
+                .rejects.toThrow(ActorNotDefinedError);
+            await expect(apply(state, {type: SectionType.APP_LEDGER_ENDORSEMENT_REQUEST, endorserId: 9, message: ""} as Section))
+                .rejects.toThrow(ActorNotDefinedError);
+            await expect(apply(state, {type: SectionType.APP_LEDGER_ENDORSEMENT_REQUEST, endorserId: 1, message: ""} as Section))
+                .resolves.toBeDefined();
+        });
     });
 });

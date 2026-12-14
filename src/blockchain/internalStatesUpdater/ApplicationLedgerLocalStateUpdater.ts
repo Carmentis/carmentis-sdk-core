@@ -2,6 +2,7 @@ import {Microblock} from "../microblock/Microblock";
 import {SectionType} from "../../type/valibot/blockchain/section/SectionType";
 import {
     ActorAlreadyDefinedError,
+    ActorNotDefinedError,
     AlreadySubscribedError,
     CannotSubscribeError,
     ChannelAlreadyDefinedError,
@@ -26,6 +27,8 @@ import {ApplicationLedgerInternalState} from "../internalStates/ApplicationLedge
 import {
     ApplicationLedgerActorCreationSection,
     ApplicationLedgerActorSubscriptionSection,
+    ApplicationLedgerAuthorSection,
+    ApplicationLedgerEndorsementRequestSection,
     ApplicationLedgerAllowedPkeSchemesSection,
     ApplicationLedgerAllowedSigSchemesSection,
     ApplicationLedgerChannelCreationSection,
@@ -43,17 +46,34 @@ import {SectionLabel} from "../../utils/SectionLabel";
 export class AppLedgerLocalStateUpdaterV1 implements IInternalStateUpdater<ApplicationLedgerInternalState>, IApplicationLedgerInternalStateUpdater {
 
     private logger = Logger.getInternalStateUpdaterLogger(AppLedgerLocalStateUpdaterV1.name);
+    /**
+     * Applies all the sections of a microblock to a copy of the given state.
+     *
+     * The update is atomic: the given state is never modified, so that a microblock rejected on one of
+     * its sections leaves no trace of its previous sections.
+     */
     async updateState(provider: IProvider, prevState: ApplicationLedgerInternalState, microblock: Microblock): Promise<ApplicationLedgerInternalState> {
-        let newState = prevState.clone();
+        const newState = prevState.clone();
         const mbHeight = microblock.getHeight();
         for (const section of microblock.getAllSections()) {
-            newState = await this.updateStateFromSection(provider, prevState, section, mbHeight);
+            await this.applySection(newState, section, mbHeight);
         }
         return newState;
     }
 
+    /**
+     * Applies a single section to a copy of the given state, which is never modified.
+     */
     async updateStateFromSection(provider: IProvider, prevState: ApplicationLedgerInternalState, section: Section, mbHeight: number): Promise<ApplicationLedgerInternalState> {
-        const newState = prevState;
+        const newState = prevState.clone();
+        await this.applySection(newState, section, mbHeight);
+        return newState;
+    }
+
+    /**
+     * Applies a section to the given state, in place.
+     */
+    private async applySection(newState: ApplicationLedgerInternalState, section: Section, mbHeight: number): Promise<void> {
         switch (section.type) {
             case SectionType.APP_LEDGER_ALLOWED_SIG_SCHEMES:
                 await this.allowedSignatureSchemesCallback(section, newState);
@@ -88,14 +108,43 @@ export class AppLedgerLocalStateUpdaterV1 implements IInternalStateUpdater<Appli
             case SectionType.ALLOWED_ADDITIONAL_WRITER:
                 newState.addAdditionalWriter(section.allowedWriterAccountId);
                 break;
+            case SectionType.APP_LEDGER_AUTHOR:
+                await this.authorCallback(section, newState);
+                break;
+            case SectionType.APP_LEDGER_ENDORSEMENT_REQUEST:
+                await this.endorsementRequestCallback(section, newState);
+                break;
             case SectionType.SIGNATURE:
                 await this.endorserSignatureCallback();
                 break;
-            default:
+            default: {
                 const logger = Logger.getLogger();
                 logger.warn(`Unhandled section ${SectionLabel.getSectionLabelFromSection(section)}`);
+            }
         }
-        return newState;
+    }
+
+    /**
+     * Throws if the actor referenced by a section is not defined in the state.
+     *
+     * @param role - The role of the actor in the section, used in the error message.
+     * @throws ActorNotDefinedError
+     */
+    private assertActorDefined(localState: ApplicationLedgerInternalState, actorId: number, role: string): void {
+        if (!localState.isActorDefinedById(actorId)) {
+            throw new ActorNotDefinedError(`${role} ID: ${actorId}`);
+        }
+    }
+
+    /**
+     * Throws if the channel referenced by a section is not defined in the state.
+     *
+     * @throws ChannelNotDefinedError
+     */
+    private assertChannelDefined(localState: ApplicationLedgerInternalState, channelId: number): void {
+        if (!localState.isChannelDefinedById(channelId)) {
+            throw new ChannelNotDefinedError(`invalid channel ID ${channelId}`);
+        }
     }
 
     /**
@@ -145,11 +194,10 @@ export class AppLedgerLocalStateUpdaterV1 implements IInternalStateUpdater<Appli
         section: ApplicationLedgerActorSubscriptionSection,
         localState: ApplicationLedgerInternalState
     ) {
-        const actor = localState.getActorById(section.actorId); // I have remove - 1 because it causes invalid actorId
-
-        if (actor === undefined) {
+        if (!localState.isActorDefinedById(section.actorId)) {
             throw new CannotSubscribeError(section.actorId);
         }
+        const actor = localState.getActorById(section.actorId);
         if (actor.subscribed) {
             throw new AlreadySubscribedError(section.actorId);
         }
@@ -196,6 +244,9 @@ export class AppLedgerLocalStateUpdaterV1 implements IInternalStateUpdater<Appli
             throw new ChannelAlreadyDefinedError(createdChannelName);
         }
         
+        // the creator of the channel must be a defined actor
+        this.assertActorDefined(localState, section.creatorId, "channel creator");
+
         // the cryptographic choices of the channel are mandatory and must be supported
         const {channelKeyDerivationId, sectionKeyDerivationId, encryptionSchemeId} = section;
         if (!isSupportedChannelKeyDerivationId(channelKeyDerivationId)) {
@@ -220,11 +271,13 @@ export class AppLedgerLocalStateUpdaterV1 implements IInternalStateUpdater<Appli
 
     async sharedSecretCallback(mbHeight: number, section: ApplicationLedgerSharedSecretSection, localState: ApplicationLedgerInternalState) {
         // TODO: check that there is no shared secret yet
-        // TODO: check that there host and guest already exists
-        // Here
-
-        // we update the local state with the shared secret section
+        // the host and the guest must be two distinct defined actors
         const {hostId, guestId} = section;
+        this.assertActorDefined(localState, hostId, "host");
+        this.assertActorDefined(localState, guestId, "guest");
+        if (hostId === guestId) {
+            throw new InvalidActorError(guestId, hostId);
+        }
 
         // update first the actor
         const hostActor = localState.getActorById(hostId);
@@ -241,29 +294,37 @@ export class AppLedgerLocalStateUpdaterV1 implements IInternalStateUpdater<Appli
 
     async invitationCallback(height: number, section: ApplicationLedgerChannelInvitationSection, localState: ApplicationLedgerInternalState) {
         // TODO: check that the actor is not already in the channel
-        // Here
+        // the channel must exist, and the host and the guest must be two distinct defined actors
+        const {hostId, guestId, channelId} = section;
+        this.assertChannelDefined(localState, channelId);
+        this.assertActorDefined(localState, hostId, "host");
+        this.assertActorDefined(localState, guestId, "guest");
+        if (hostId === guestId) {
+            throw new InvalidActorError(guestId, hostId);
+        }
 
         // we update the local state with the invitation section
-        const {guestId, channelId} = section;
         const guestActor = localState.getActorById(guestId);
         guestActor.invitations.push({
             channelId,
             height
         })
-        const logger = Logger.getLogger();
-        logger.debug("Updated state after channel invitation callback: {state}", {state: localState})
     }
 
     async publicChannelDataCallback(section: ApplicationLedgerPublicChannelDataSection, localState: ApplicationLedgerInternalState) {
-        if (!localState.isChannelDefinedById(section.channelId)) {
-            throw new ChannelNotDefinedError(`invalid channel ID ${section.channelId}`);
-        }
+        this.assertChannelDefined(localState, section.channelId);
     }
 
     async privateChannelDataCallback(section: ApplicationLedgerPrivateChannelDataSection, localState: ApplicationLedgerInternalState) {
-        if (!localState.isChannelDefinedById(section.channelId)) {
-            throw new ChannelNotDefinedError(`invalid channel ID ${section.channelId}`);
-        }
+        this.assertChannelDefined(localState, section.channelId);
+    }
+
+    async authorCallback(section: ApplicationLedgerAuthorSection, localState: ApplicationLedgerInternalState): Promise<void> {
+        this.assertActorDefined(localState, section.authorId, "author");
+    }
+
+    async endorsementRequestCallback(section: ApplicationLedgerEndorsementRequestSection, localState: ApplicationLedgerInternalState): Promise<void> {
+        this.assertActorDefined(localState, section.endorserId, "endorser");
     }
 
     async endorserSignatureCallback() {
