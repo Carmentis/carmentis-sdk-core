@@ -3,6 +3,11 @@ import {JsonData} from './valibot/json/Json';
 export interface ImportedProof {
     height: number;
     data: JsonData;
+    /**
+     * Channels of the microblock that are not disclosed by the proof (for instance private channels the
+     * exporter cannot decrypt). Their content is neither shown nor verified.
+     */
+    undisclosedChannelIds: number[];
 }
 
 export interface MicroblockHeaderObject {

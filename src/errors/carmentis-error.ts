@@ -201,6 +201,16 @@ export class ProofVerificationFailedError extends CarmentisError {
     }
 }
 
+/**
+ * Raised when a proof is structurally inconsistent with itself or with the chain (unknown channel,
+ * channel type mismatch, duplicated channel or field). Shares the error code of ProofVerificationFailedError.
+ */
+export class InvalidProofError extends CarmentisError {
+    constructor(message: string) {
+        super(`Invalid proof: ${message}`, CarmentisErrorCode.PROOF_VERIFICATION_FAILURE);
+    }
+}
+
 export class CannotSubscribeError extends IllegalUsageError {
     constructor(actorId: number) {
         super(`Cannot subscribe as undefined actor ${actorId}`);

@@ -10,6 +10,7 @@ import {
     ProofFieldTypeEnum,
 } from '../type/valibot/proofs/AppLedgerProof';
 import {PositionedLeaf} from "./PositionedLeaf";
+import {InvalidProofError} from "../errors/carmentis-error";
 
 type ChannelMapEntry = {
     nLeaves: number,
@@ -74,6 +75,9 @@ export class ProofRecord {
             const witnesses = witnessesHexList.map((hex) =>
                 Utils.binaryFromHexa(hex)
             );
+            if (this.channelMap.has(proofChannel.id)) {
+                throw new InvalidProofError(`channel ${proofChannel.id} appears several times`);
+            }
             if (proofChannel.isPublic) {
                 this.publicChannels.add(proofChannel.id);
             }
@@ -161,6 +165,10 @@ export class ProofRecord {
                 if (entry === null) continue;
                 const path = entry.path;
                 const normalizedPath = JSON.stringify(path);
+                // a field defined twice could overwrite a verified value when exporting the record to JSON
+                if (this.fieldMap.has(normalizedPath)) {
+                    throw new InvalidProofError(`field ${normalizedPath} is defined several times`);
+                }
                 this.fieldMap.set(normalizedPath, { channelId, index });
             }
         }
@@ -185,6 +193,21 @@ export class ProofRecord {
             throw new Error(`unknown path ${normalizedPath}`);
         }
         return entry;
+    }
+
+    /**
+     * Returns the identifiers of the channels contained in this record, sorted.
+     */
+    getChannelIds(): number[] {
+        return [...this.channelMap.keys()].sort((a, b) => a - b);
+    }
+
+    /**
+     * Returns true if the given channel is declared as public in this record.
+     */
+    isPublicChannel(channelId: number): boolean {
+        this.getChannel(channelId);
+        return this.publicChannels.has(channelId);
     }
 
     private getChannel(channelId: number) {

@@ -7,6 +7,7 @@ import {OnChainRecord} from "../../src/records/OnChainRecord";
 import {AppLedgerProofVB} from "../../src/proofs/AppLedgerProofVB";
 import {AppLedgerProofWrapper} from "../../src/proofs/AppLedgerProofWrapper";
 import { describe, it, expect } from 'vitest'
+import {InvalidProofError} from "../../src/errors/carmentis-error";
 
 const initialJson0 = {
     "publicField": "This is public",
@@ -197,6 +198,13 @@ describe('Record', () => {
             expect(rebuilt.getRootHashAsHexString(3)).toEqual(rootHashAsHex);
             // a removed array element leaves a hole, serialized as null (same behaviour as private channels)
             expect(JSON.stringify(rebuilt.toJson())).toEqual(JSON.stringify({ "title": "Public report", "approved": true, "tags": [ null, "b" ] }));
+        });
+
+        it('rejects proof channels defining the same field', () => {
+            const {merkleRecord} = buildPublicRecord();
+            const proofChannels = ProofRecord.fromMerkleRecord(merkleRecord).toProofChannels();
+            const copy = {...proofChannels[0], id: 4};
+            expect(() => ProofRecord.fromProofChannels([...proofChannels, copy])).toThrow(InvalidProofError);
         });
 
         it('changes the root hash when a public field of a proof is modified', () => {

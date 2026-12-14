@@ -11,6 +11,7 @@ import {
     NotSupportedChannelKeyDerivationError,
     NotSupportedChannelSectionKeyDerivationError,
     NotSupportedChannelEncryptionSchemeError,
+    InvalidProofError,
     ProofVerificationFailedError,
     ProtocolError,
     SectionNotFoundError,
@@ -778,50 +779,77 @@ export class ApplicationLedgerVb extends VirtualBlockchain<ApplicationLedgerInte
         const proofMicroblocks = proofVirtualBlockchain.getMicroblocks();
 
         for (const proofMicroblock of proofMicroblocks) {
-            const mbProofData = await this.importMicroblockProof(proofMicroblock);
+            const {data: mbProofData, undisclosedChannelIds} = await this.importMicroblockProof(proofMicroblock);
 
             data.push({
                 height: proofMicroblock.height,
-                data: mbProofData
+                data: mbProofData,
+                undisclosedChannelIds,
             });
         }
 
         return data;
     }
 
-    async importMicroblockProof(proofMicroblock: ProofMicroblock) {
-        // get the microblock at the expected height, extract all channel data sections
-        // and store their channel IDs and Merkle root hashes in listOfChannels
+    /**
+     * Verifies the proof of a single microblock against the chain.
+     *
+     * A proof may disclose only some of the channels of the microblock (for instance, the exporter cannot include
+     * the private channels it cannot decrypt). Every channel of the proof must exist in the microblock with the same
+     * type (public or private) and the same Merkle root hash; the channels of the microblock that are absent from
+     * the proof are reported as undisclosed.
+     *
+     * @throws InvalidProofError if the proof contains a channel that is not in the microblock, a channel whose type
+     * differs from the chain, a duplicated channel or a duplicated field.
+     * @throws ProofVerificationFailedError if the Merkle root hash of a channel differs from the chain.
+     */
+    async importMicroblockProof(proofMicroblock: ProofMicroblock): Promise<{ data: JsonData, undisclosedChannelIds: number[] }> {
+        // index the channel data sections of the on-chain microblock
         const height = proofMicroblock.height;
         const onChainMicroblock = await this.getMicroblock(height);
-        const listOfChannels: { channelId: number, merkleRootHash: Uint8Array }[] = [];
-
+        const onChainChannels = new Map<number, { isPublic: boolean, merkleRootHash: Uint8Array }>();
         for (const section of onChainMicroblock.getAllSections()) {
             if (
-                section.type === SectionType.APP_LEDGER_PUBLIC_CHANNEL_DATA ||
-                section.type === SectionType.APP_LEDGER_PRIVATE_CHANNEL_DATA
-            ) {
-                const {channelId, merkleRootHash} = section;
-                listOfChannels.push({
-                    channelId,
-                    merkleRootHash,
-                });
+                section.type !== SectionType.APP_LEDGER_PUBLIC_CHANNEL_DATA &&
+                section.type !== SectionType.APP_LEDGER_PRIVATE_CHANNEL_DATA
+            ) continue;
+            const {channelId, merkleRootHash} = section;
+            if (onChainChannels.has(channelId)) {
+                // the expected Merkle root hash would be ambiguous
+                throw new InvalidProofError(`channel ${channelId} has several data sections in the microblock at height ${height}`);
             }
+            onChainChannels.set(channelId, {
+                isPublic: section.type === SectionType.APP_LEDGER_PUBLIC_CHANNEL_DATA,
+                merkleRootHash,
+            });
         }
 
-        // extract the channels from the proof microblock and compare all Merkle root hashes
+        // verify each channel disclosed by the proof against the chain
         const proofRecord = ProofRecord.fromProofChannels(proofMicroblock.channels);
-
-        for (const channel of listOfChannels) {
-            const computedMerkleRootHash = proofRecord.getRootHashAsBinary(channel.channelId);
-            if (!Utils.binaryIsEqual(channel.merkleRootHash, computedMerkleRootHash)) {
+        for (const channelId of proofRecord.getChannelIds()) {
+            const onChainChannel = onChainChannels.get(channelId);
+            if (onChainChannel === undefined) {
+                throw new InvalidProofError(`channel ${channelId} is not in the microblock at height ${height}`);
+            }
+            if (proofRecord.isPublicChannel(channelId) !== onChainChannel.isPublic) {
+                const expectedType = onChainChannel.isPublic ? 'public' : 'private';
+                throw new InvalidProofError(`channel ${channelId} is ${expectedType} in the microblock at height ${height}`);
+            }
+            const computedMerkleRootHash = proofRecord.getRootHashAsBinary(channelId);
+            if (!Utils.binaryIsEqual(onChainChannel.merkleRootHash, computedMerkleRootHash)) {
                 const computedHash = Utils.binaryToHexa(computedMerkleRootHash);
-                const onChainHash = Utils.binaryToHexa(channel.merkleRootHash);
-                throw new ProofVerificationFailedError(channel.channelId, computedHash, onChainHash);
+                const onChainHash = Utils.binaryToHexa(onChainChannel.merkleRootHash);
+                throw new ProofVerificationFailedError(channelId, computedHash, onChainHash);
             }
         }
 
-        return proofRecord.toJson();
+        // the channels of the microblock that are absent from the proof are not disclosed
+        const disclosedChannelIds = new Set(proofRecord.getChannelIds());
+        const undisclosedChannelIds = [...onChainChannels.keys()]
+            .filter(channelId => !disclosedChannelIds.has(channelId))
+            .sort((a, b) => a - b);
+
+        return {data: proofRecord.toJson(), undisclosedChannelIds};
     }
 
     /**

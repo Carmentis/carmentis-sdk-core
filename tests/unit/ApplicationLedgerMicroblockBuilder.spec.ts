@@ -15,7 +15,7 @@ import {WalletCrypto} from "../../src/wallet/WalletCrypto";
 import {Hash} from "../../src/entities/Hash";
 import {Utils} from "../../src/utils/utils";
 import {decryptChannelData} from "../../src/crypto/encryption/symmetric-encryption/ChannelEncryptionSchemes";
-import {DecryptionError, ProofVerificationFailedError} from "../../src/errors/carmentis-error";
+import {DecryptionError, InvalidProofError, ProofVerificationFailedError} from "../../src/errors/carmentis-error";
 
 describe('WalletRequestBasedApplicationLedgerMicroblockBuilder', () => {
     it('should not invite the creator of a channel on its own channel', async () => {
@@ -159,7 +159,9 @@ describe('WalletRequestBasedApplicationLedgerMicroblockBuilder', () => {
             });
             vi.spyOn(vb, 'getMicroblock').mockResolvedValue(mb);
             const proofChannels = await (vb as any).getProofChannels(identity, 1);
-            return {vb, mb, proofChannels};
+            const publicChannelId = vb.getInternalState().getChannelIdFromChannelName("pub");
+            const privateChannelId = vb.getInternalState().getChannelIdFromChannelName("priv");
+            return {vb, mb, proofChannels, publicChannelId, privateChannelId};
         };
 
         it('stores a non-null Merkle root hash in the public channel section', async () => {
@@ -171,8 +173,57 @@ describe('WalletRequestBasedApplicationLedgerMicroblockBuilder', () => {
 
         it('imports a valid proof containing a public and a private channel', async () => {
             const {vb, proofChannels} = await buildMicroblock();
-            const data = await vb.importMicroblockProof({height: 1, channels: proofChannels});
+            const {data, undisclosedChannelIds} = await vb.importMicroblockProof({height: 1, channels: proofChannels});
             expect(data).toEqual({title: "Public report", year: 2026, secret: "hidden"});
+            expect(undisclosedChannelIds).toEqual([]);
+        });
+
+        it('imports a proof that does not disclose every channel of the microblock', async () => {
+            const {vb, proofChannels, privateChannelId} = await buildMicroblock();
+            const partialChannels = proofChannels.filter((channel: any) => channel.id !== privateChannelId);
+            const {data, undisclosedChannelIds} = await vb.importMicroblockProof({height: 1, channels: partialChannels});
+            expect(data).toEqual({title: "Public report", year: 2026});
+            expect(undisclosedChannelIds).toEqual([privateChannelId]);
+        });
+
+        it('imports the proof of an actor who cannot decrypt the private channel', async () => {
+            const {vb, privateChannelId} = await buildMicroblock();
+            const outsider = new CryptoHandlerApplicationLedgerActorIdentityAdapter(
+                WalletCrypto.generateWallet().getDefaultAccountCrypto()
+            );
+            const outsiderChannels = await (vb as any).getProofChannels(outsider, 1);
+            expect(outsiderChannels.every((channel: any) => channel.isPublic)).toBe(true);
+            const {data, undisclosedChannelIds} = await vb.importMicroblockProof({height: 1, channels: outsiderChannels});
+            expect(data).toEqual({title: "Public report", year: 2026});
+            expect(undisclosedChannelIds).toEqual([privateChannelId]);
+        });
+
+        it('rejects a proof containing a channel that is not in the microblock', async () => {
+            const {vb, proofChannels, publicChannelId} = await buildMicroblock();
+            const publicChannel = proofChannels.find((channel: any) => channel.id === publicChannelId);
+            // a well-formed channel, with its own field paths, that does not exist on chain
+            const unknownChannel = {
+                ...publicChannel,
+                id: 42,
+                fields: publicChannel.fields.map((field: any) => ({...field, path: ["injected", ...field.path]})),
+            };
+            await expect(vb.importMicroblockProof({height: 1, channels: [...proofChannels, unknownChannel]}))
+                .rejects.toThrow(InvalidProofError);
+        });
+
+        it('rejects a proof whose channel type differs from the chain', async () => {
+            const {vb, proofChannels, privateChannelId} = await buildMicroblock();
+            const privateChannel = proofChannels.find((channel: any) => channel.id === privateChannelId);
+            privateChannel.isPublic = true;
+            await expect(vb.importMicroblockProof({height: 1, channels: proofChannels}))
+                .rejects.toThrow(InvalidProofError);
+        });
+
+        it('rejects a proof containing the same channel twice', async () => {
+            const {vb, proofChannels, publicChannelId} = await buildMicroblock();
+            const publicChannel = proofChannels.find((channel: any) => channel.id === publicChannelId);
+            await expect(vb.importMicroblockProof({height: 1, channels: [...proofChannels, {...publicChannel, fields: []}]}))
+                .rejects.toThrow(InvalidProofError);
         });
 
         it('rejects a proof whose public field has been modified', async () => {
