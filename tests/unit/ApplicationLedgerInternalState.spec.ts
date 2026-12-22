@@ -204,7 +204,8 @@ describe('ApplicationLedger internal state: actor schemes and channel key deriva
         const gcm = vb.deriveChannelSectionKeyMaterial(channelKey, 2, 0, 5);
         expect(gcm.schemeId).toBe(ChannelEncryptionSchemeId.AES_256_GCM);
         expect(gcm.key).not.toEqual(siv.key);
-        expect(gcm.nonce).not.toEqual(siv.nonce);
+        // the AES-256-GCM nonce is random and embedded in the ciphertext, hence not derived
+        expect(gcm.nonce).toBeUndefined();
     });
 
     describe('atomicity', () => {

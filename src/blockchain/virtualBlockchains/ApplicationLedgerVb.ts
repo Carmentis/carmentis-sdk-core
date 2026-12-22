@@ -491,7 +491,10 @@ export class ApplicationLedgerVb extends VirtualBlockchain<ApplicationLedgerInte
     /**
      * Derives the key and nonce encrypting a private channel data section, for the encryption scheme
      * of the channel. The section is identified by the height of its microblock and by its index in
-     * the microblock, so that two sections never share a (key, nonce) pair.
+     * the microblock, so that two sections never share a key.
+     *
+     * The nonce is only derived for schemes whose nonce is `derived`; for the schemes whose nonce is
+     * `embedded` in the ciphertext, it is generated at encryption time and left undefined here.
      *
      * @throws NotSupportedChannelSectionKeyDerivationError if the section key derivation is not supported.
      * @throws NotSupportedChannelEncryptionSchemeError if the encryption scheme is not supported.
@@ -499,7 +502,7 @@ export class ApplicationLedgerVb extends VirtualBlockchain<ApplicationLedgerInte
     deriveChannelSectionKeyMaterial(channelKey: Uint8Array, height: number, channelId: number, sectionIndex: number): {
         schemeId: ChannelEncryptionSchemeId,
         key: Uint8Array,
-        nonce: Uint8Array
+        nonce: Uint8Array | undefined
     } {
         const scheme = this.getChannelEncryptionScheme(channelId);
         const sectionKeyDerivationId = this.getChannelSectionKeyDerivationId(channelId);
@@ -508,7 +511,9 @@ export class ApplicationLedgerVb extends VirtualBlockchain<ApplicationLedgerInte
                 return {
                     schemeId: scheme.schemeId,
                     key: this.deriveChannelSectionMaterialHkdfSha256V1(channelKey, "KEY", scheme, height, channelId, sectionIndex, scheme.keyLength),
-                    nonce: this.deriveChannelSectionMaterialHkdfSha256V1(channelKey, "NONCE", scheme, height, channelId, sectionIndex, scheme.nonceLength),
+                    nonce: scheme.nonceSource === "derived"
+                        ? this.deriveChannelSectionMaterialHkdfSha256V1(channelKey, "NONCE", scheme, height, channelId, sectionIndex, scheme.nonceLength)
+                        : undefined,
                 };
         }
     }

@@ -18,7 +18,8 @@ export enum ChannelKeyDerivationId {
  * Derivation of the key and nonce encrypting a private channel data section, from the channel key.
  *
  * - `HKDF_SHA256_V1` (1): HKDF-SHA-256 over the channel key, bound to the usage (key or nonce),
- *   the channel encryption scheme, the microblock height and the channel id.
+ *   the channel encryption scheme, the microblock height, the channel id and the section index.
+ *   The nonce is only derived for the encryption schemes whose nonce is not embedded in the ciphertext.
  */
 export enum ChannelSectionKeyDerivationId {
     HKDF_SHA256_V1 = 1,
